@@ -123,9 +123,9 @@ Heft is built on DeepSeek Harness and GPUI Kit; it is not affiliated with or end
 <p align="center">
   <a href="https://the9.pro">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/brand/the9pro/lockup-horizontal-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="assets/brand/the9pro/lockup-horizontal-light.svg">
-      <img alt="the9pro" src="assets/brand/the9pro/lockup-horizontal-light.svg" width="240">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/brand/the9pro/wordmark-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="assets/brand/the9pro/wordmark-light.svg">
+      <img alt="the9pro" src="assets/brand/the9pro/wordmark-light.svg" width="200">
     </picture>
   </a>
 </p>
