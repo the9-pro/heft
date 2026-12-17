@@ -2,7 +2,13 @@
   <img src="assets/brand/icon-1024.png" alt="Heft" width="96">
 </p>
 
-<h1 align="center">The9Pro Heft</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/the9pro/title-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/the9pro/title-light.svg">
+    <img alt="The9Pro Heft" src="assets/brand/the9pro/title-light.svg" width="360">
+  </picture>
+</h1>
 
 <p align="center">A fast, native disk space analyzer for Windows and macOS, with an optional AI assistant that explains what takes up the space.</p>
 
