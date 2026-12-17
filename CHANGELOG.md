@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0
+
+First public release of The9Pro Heft, a native disk space analyzer for Windows and macOS.
+
+- Parallel scanner that reads sizes from directory listings without opening files (NtQueryDirectoryFile on Windows, getattrlistbulk on macOS). Hard links are counted once; junctions, mount points and symlinks are not followed. Protected folders can be read as administrator without restarting.
+- Live tree table filled in while the scan runs: size, allocated size, files, folders, percent of parent, modified date; sort and resize any column, filter by name.
+- Treemap of the selected folder, Top files and Extensions tabs, a start screen with your volumes.
+- Snapshots: a folder scanned before opens at once from its saved tree and refreshes in the background.
+- Context menu: open, reveal in Explorer / Finder, copy path, scan this folder, move to trash, delete permanently.
+- Optional assistant on your own DeepSeek key: analyzes the scan, flags what can be freed with the reason and the cost, and answers questions about folders in a chat. It only reads and recommends; it cannot delete anything.
+- Updates from GitHub releases: a check at start and every few hours, release notes in *About and updates* (click the version), and an in-place install verified by SHA-256 and a minisign signature.
+- MCP server for your own AI agent (`heft mcp`): Claude Code, Codex and other MCP clients get Heft's read-only scan tools.
+- The interface in 24 languages, light and dark themes, following the system.

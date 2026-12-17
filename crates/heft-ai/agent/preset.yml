@@ -1,0 +1,3 @@
+name: Heft disk analyst
+description: Finds what takes the disk space and recommends what to free, through Heft's tools.
+order: 0

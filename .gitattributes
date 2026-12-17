@@ -1,0 +1,4 @@
+# The embedded assistant engine is kept byte for byte (no line-ending conversion).
+vendor/** -text
+# Shell scripts run on Windows runners too (bash), where checkout converts line endings by default.
+*.sh text eol=lf

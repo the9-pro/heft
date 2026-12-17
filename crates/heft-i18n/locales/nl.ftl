@@ -1,0 +1,551 @@
+### Heft — English, the source language. Every other file has the same keys.
+### Format: Fluent (https://projectfluent.org). How to translate: docs/TRANSLATING.md.
+### { $name } is a placeholder: keep it as is, move it where your language needs it.
+### Plurals: { $n -> [one] … *[other] … } with your language's CLDR forms; tools/check-locales says which.
+
+## Numbers, sizes, dates
+
+# Size units (binary: 1 KB = 1024 B). Short, as in file managers.
+unit-b = B
+unit-kb = KB
+unit-mb = MB
+unit-gb = GB
+unit-tb = TB
+# Toolbar button: pick the unit for each value by itself.
+unit-auto = Auto
+# A size: $value is the number with your decimal separator ("50.5"), $unit one of the units above.
+# The {" "} is a non-breaking space, so the number and the unit stay on one line.
+size = { $value }{" "}{ $unit }
+# A share: $value is "75.8". French and others put a non-breaking space before %, Turkish puts % first.
+percent = { $value }%
+# A date: $y = 2026, $m = 03, $d = 07 (already zero-padded). Use your usual numeric order.
+date = { $d }-{ $m }-{ $y }
+# Date and time: $date from above, $time is "14:05".
+datetime = { $date } { $time }
+# A duration in seconds: $s is "0.8" or "12".
+seconds = { $s }{" "}s
+# How long ago something happened.
+ago-now = zojuist
+ago-min = { $n } min geleden
+ago-hours = { $n } uur geleden
+ago-days = { $n ->
+    [one] { $n } dag geleden
+   *[other] { $n } dagen geleden
+}
+
+## Common words
+
+# Button in confirmation dialogs.
+cancel = Annuleren
+# Tooltip of an × button that closes a panel.
+close = Sluiten
+# Context menu item: shows the file in the system file manager. Windows and macOS.
+reveal-explorer = Tonen in Verkenner
+reveal-finder = Tonen in Finder
+
+## Toolbar (tooltips of icon buttons, short labels)
+
+toolbar-drives = Schijven
+# Tooltip; the shortcut (Ctrl+O) is added after it.
+toolbar-choose-folder = Map kiezen…
+toolbar-scan-parent = De bovenliggende map scannen
+# Tooltips; the shortcut (Esc / F5) is added after them.
+toolbar-stop = Stoppen
+toolbar-rescan = Opnieuw scannen
+toolbar-show-files = Bestanden in de structuur tonen
+toolbar-treemap = Treemap
+toolbar-findings-only = Alleen de bevindingen van de assistent tonen
+# Toolbar button that gives Heft administrator rights to read protected folders. Keep it short.
+toolbar-admin = Beheerder
+toolbar-admin-waiting = Wachten op goedkeuring…
+toolbar-admin-tip = Beveiligde mappen lezen zonder opnieuw te starten
+search-placeholder = Namen zoeken
+
+# What the sizes in the tree and on the map measure. Segmented control: keep each one short.
+mode-size = Grootte
+# Space the files really take on the disk (clusters), not their length.
+mode-allocated = Op schijf
+mode-files = Bestanden
+mode-percent = Procent
+
+# Tabs above the table.
+tab-tree = Structuur
+tab-top-files = Grootste bestanden
+tab-extensions = Extensies
+
+## Table columns (narrow: about 12 characters)
+
+col-name = Naam
+col-size = Grootte
+col-allocated = Op schijf
+col-files = Bestanden
+col-folders = Mappen
+# Share of the parent folder, drawn as a bar.
+col-percent = % van map
+col-modified = Gewijzigd
+col-path = Pad
+col-extension = Extensie
+
+table-scanning = Scannen…
+table-unreadable = Deze map kan niet worden gelezen
+table-unreadable-hint = Probeer het opnieuw als beheerder
+table-no-match = Geen resultaten voor deze zoekopdracht
+table-empty = Deze map is leeg
+# Next to a row while it is being moved to the trash or deleted.
+table-deleting = verwijderen…
+panel-after-scan = Beschikbaar als de scan klaar is
+panel-empty = Niets om te tonen
+
+## File types (legend of the map, the Extensions tab)
+
+type-video = Video
+type-audio = Audio
+type-images = Afbeeldingen
+type-archives = Archieven
+type-documents = Documenten
+type-code = Code en tekst
+type-programs = Programma’s
+type-data = Databases en schijven
+type-models = AI-modellen
+type-system = Systeem
+type-other = Overig
+
+## Treemap
+
+# Toggle that dims everything except what the assistant flagged.
+map-spotlight = Uitlichten
+map-folder = Map
+# A block that joins many small files and folders.
+map-small-items = Kleine items
+map-items = { $n ->
+    [one] { $n } item
+   *[other] { $n } items
+}
+# $share is a percentage like "12.5 %".
+map-share = { $share } van de kaart
+
+## Status bar
+
+status-scanning = Scannen
+status-stopped = Gestopt
+status-done = Klaar
+# Short labels before numbers: "Files 682,904".
+status-files = Bestanden
+status-folders = Mappen
+status-size = Grootte
+status-allocated = Op schijf
+status-time = Tijd
+# Scan speed.
+status-rate = { $n } bestanden/s
+elev-waiting = Wachten op goedkeuring van de beheerder…
+elev-queued = Beveiligde mappen worden gelezen als de scan klaar is
+elev-reading = Beveiligde mappen lezen…
+elev-done = Beveiligde mappen gelezen
+elev-declined = Beheerderstoegang geweigerd
+# Folders the scan was not allowed to read.
+denied-count = { $n } zonder toegang
+denied-hint-mac = Geef Heft volledige schijftoegang via Systeeminstellingen › Privacy en beveiliging en klik dan om deze mappen opnieuw te lezen
+denied-hint-reread = Klik om deze mappen opnieuw te lezen
+denied-hint-admin = Klik om ze als beheerder te lezen, zonder opnieuw te starten
+# Free space of a disk: "120 GB free of 1 TB".
+free-of = { $free } vrij van { $total }
+
+## Start screen
+
+start-title = Wat neemt de ruimte in beslag?
+start-subtitle = Kies een schijf of map, of sleep een map hierheen
+start-volumes = Schijven
+start-recent = Recente mappen
+
+## Context menu of a row
+
+menu-open = Openen
+menu-copy-path = Pad kopiëren
+menu-scan-folder = Deze map scannen
+menu-ask-ai = De assistent over deze map vragen
+menu-trash = Naar de prullenbak
+# The same on macOS, where the bin is called Trash. Every *-mac key: the text on macOS; without it the key above shows there.
+menu-trash-mac = Naar de prullenmand
+menu-delete = Definitief verwijderen
+
+## Removing files
+
+remove-trash-title = Naar de prullenbak verplaatsen?
+remove-trash-title-mac = Naar de prullenmand verplaatsen?
+remove-delete-title = Definitief verwijderen?
+# Dialog buttons.
+remove-trash-ok = Naar de prullenbak
+remove-trash-ok-mac = Naar de prullenmand
+remove-delete-ok = Verwijderen
+remove-cannot-undo = Dit kan niet ongedaan worden gemaakt.
+remove-self-warning = Hierin staat Heft zelf. Heft werkt na het verwijderen niet meer.
+remove-nothing = Niets te verwijderen: deze paden zitten niet meer in de scan
+remove-items = { $n ->
+    [one] { $n } item
+   *[other] { $n } items
+}
+# A notification; $error is the system's message, usually in English.
+op-failed = Mislukt: { $error }
+
+## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
+
+# Status bar: "Snapshot · 5 min ago". $age is one of the ago-… texts.
+snapshot-age = Momentopname · { $age }
+snapshot-updating = bijwerken…
+# Tooltip, first sentence. $when is a date and time.
+snapshot-shown = Getoond vanuit de momentopname van { $when }.
+snapshot-refreshing = Op de achtergrond wordt een nieuwe scan uitgevoerd, die de momentopname vervangt zodra hij klaar is.
+snapshot-rescan = Scan opnieuw om bij te werken.
+snapshot-offer = Mappen uit de analyse zijn op de schijf gewijzigd. De analyse bijwerken?
+# Button.
+snapshot-offer-update = Bijwerken
+
+## Version in the title bar
+
+# Tooltip. $build is a commit and a date.
+version-tip = Build { $build } · Info en updates
+version-new-tip = Nieuwe versie beschikbaar: { $version }
+# Small button in the title bar.
+version-restart = Nieuwe versie beschikbaar: opnieuw starten
+
+## About and updates (the window opened by a click on the version)
+
+upd-stable = Stabiel
+upd-dev-build = Ontwikkelbuild
+# $kind is upd-stable or upd-dev-build.
+upd-current = Huidige versie { $version } · { $kind }
+upd-checking = Controleren op updates…
+upd-not-checked = Nog niet gecontroleerd
+# $ago is one of the ago-… texts.
+upd-last-checked = Laatst gecontroleerd: { $ago }
+upd-check-now = Nu controleren
+upd-up-to-date = Heft is up-to-date.
+# $error explains why, often in English (network messages).
+upd-check-failed = Controleren op updates mislukt: { $error }
+upd-new-version = Nieuwe versie beschikbaar: { $version }
+# $done and $total are sizes.
+upd-downloading = Downloaden en handtekening controleren… { $done } / { $total }
+upd-installed = Versie { $version } geïnstalleerd
+upd-restart-hint = Start Heft opnieuw om de nieuwe versie te gebruiken. Dezelfde map wordt weer geopend.
+upd-restart = Opnieuw starten
+upd-failed = De update is niet geïnstalleerd
+upd-release-page = Releasepagina
+# Button: download and install the new version.
+upd-install = Bijwerken
+upd-no-install-build = Gestart vanuit een buildmap: download de release handmatig.
+upd-no-install-readonly = In de programmamap kan niet worden geschreven: download de release handmatig.
+upd-no-install-bundle = Niet gestart vanuit Heft.app: download de release handmatig.
+upd-no-install = Download de release handmatig.
+upd-download = Downloaden
+upd-whats-new = Nieuw in Heft { $version }
+# Small labels above version numbers.
+upd-current-label = Huidige versie
+upd-new-label = Nieuwe versie
+upd-no-notes = Geen releaseopmerkingen.
+upd-skip = Deze versie overslaan
+upd-skipped = Overgeslagen: geen stip bij de versie voor deze release
+upd-auto = Automatisch op updates controleren
+upd-build = Build { $build }
+# Why an update failed. $error is a system message, usually in English.
+upd-err-key = ongeldige openbare sleutel: { $error }
+upd-err-signature = ongeldige handtekening: { $error }
+upd-err-signature-text = ongeldige handtekening: geen tekst
+upd-err-verify = de handtekening komt niet overeen: { $error }
+upd-err-manifest = ongeldige releasebeschrijving: { $error }
+upd-err-manifest-other = de releasebeschrijving is ondertekend voor een ander bestand
+upd-err-address = onverwacht downloadadres { $url }
+upd-err-file-other = het bestand is ondertekend als een ander bestand
+upd-err-too-large = het bestand is groter dan de releasebeschrijving aangeeft
+upd-err-size = { $got } bytes gedownload, { $want } verwacht
+upd-err-checksum = de SHA-256-controlesom komt niet overeen
+upd-err-no-build = deze release heeft geen build voor deze computer
+upd-err-move-old = kan de actieve kopie niet opzijzetten: { $error }
+upd-err-move-new = kan de nieuwe versie niet op de juiste plek zetten: { $error }
+upd-err-archive = het gedownloade archief bevat geen Heft.app
+# The interface language picker.
+lang-label = Taal
+# First item of the list: follow the system. $name is that language's own name.
+lang-system = Systeem ({ $name })
+mcp-connect-title = Verbinden met uw AI-agent
+mcp-connect-hint = Hiermee kunnen Claude Code, Codex en andere agenten de scans van Heft lezen. Kopieer de installatietekst en plak die in uw agent.
+mcp-connect-copy = Installatietekst kopiëren
+mcp-connect-copied = Gekopieerd. Plak het in de chat van uw agent: die verbindt zelf met Heft.
+
+## The assistant: verdicts (how safe removing something is)
+
+verdict-safe = Veilig
+verdict-probably-safe = Waarschijnlijk veilig
+# Needs the person to look before deciding.
+verdict-review = Eerst controleren
+verdict-keep = Behouden
+# Heading of the group of findings shown only to explain them.
+ai-group-keep = Laten staan
+
+## The assistant: the panel with its findings
+
+# Button in the toolbar that opens the panel; "AI" is fine to keep short.
+ai-chip = AI
+ai-chip-error = AI · fout
+ai-chip-freeable = AI · { $size }
+ai-offline-tip = De assistent is niet beschikbaar. Klik om het paneel met bevindingen te openen
+# Title of the panel with the assistant's findings.
+ai-insights = Bevindingen
+ai-chat = Chat
+ai-thinking = Nadenken
+# Tool calls made so far in this answer.
+ai-steps = { $n ->
+    [one] { $n } stap
+   *[other] { $n } stappen
+}
+ai-stop = Stoppen
+ai-can-free = Vrij te maken
+ai-nothing-yet = Er is nog niets gemarkeerd. De assistent bekijkt deze scan en stelt voor wat veilig kan worden verwijderd; hij verwijdert zelf nooit iets.
+# Main button: the standard analysis.
+ai-analyze = Deze schijf analyseren
+# Under the big number of what can be freed.
+ai-safe-and-probably = veilig en waarschijnlijk veilig
+ai-what-takes = Wat de ruimte inneemt
+ai-selected = { $n ->
+    [one] { $n } geselecteerd
+   *[other] { $n } geselecteerd
+}
+ai-trash-selected = Naar de prullenbak…
+ai-trash-selected-mac = Naar de prullenmand…
+# Card of one finding.
+ai-card-folders = { $n ->
+    [one] { $n } map
+   *[other] { $n } mappen
+}
+ai-card-after = na verwijderen:
+ai-card-more = { $n ->
+    [one] + { $n } kleinere
+   *[other] + { $n } kleinere
+}
+ai-card-show = Tonen
+ai-card-ask = Assistent vragen
+ai-card-hide = Verbergen
+# Status texts.
+ai-status-offline = de assistent is niet beschikbaar
+ai-status-starting = de assistent wordt gestart
+ai-status-nokey = voeg een DeepSeek-API-sleutel toe in de instellingen van de assistent
+ai-status-failed = het antwoord is mislukt
+
+# Questions sent to the assistant by buttons; the person sees them in the chat.
+ask-delete = Wat kan ik verwijderen?
+ask-space = Wat neemt de meeste ruimte in?
+ask-what-folder = Wat is dit voor map?
+ask-folder = Wat is dit voor map, en kan er iets van weg?
+# $title is the name of a finding.
+ask-group = Vertel me meer over de groep “{ $title }”: wat zit erin en wat gebeurt er als ik het verwijder?
+
+## The assistant: chat
+
+chat-placeholder = Stel de assistent een vraag…
+chat-placeholder-queue = Typ maar: het wordt verstuurd na het antwoord…
+chat-untitled = Naamloze chat
+chat-new = Nieuwe chat
+chat-settings = Instellingen van de assistent
+# Tooltip; $pct is a whole number of percent.
+chat-settings-memory = Instellingen van de assistent · geheugen { $pct }%
+chat-jump-latest = Naar het laatste bericht
+chat-opening = Chat openen…
+chat-intro-title = Waarmee kan ik helpen?
+chat-intro-body = De assistent ziet deze scan: mapgroottes, bestandstypen en leeftijden. Hij adviseert alleen; verwijderen doe je altijd zelf.
+chat-queue-held = In de wachtrij, niet verstuurd: het antwoord is gestopt
+chat-queue-waiting = In de wachtrij: wordt verstuurd na het antwoord
+chat-send = Versturen
+# Small button: put the queued message into the running answer.
+chat-queue-now = Nu
+chat-queue-now-tip = Toevoegen aan het huidige antwoord
+chat-send-tip = Versturen (Enter); Shift+Enter: nieuwe regel
+chat-copied = Gekopieerd
+chat-stopped = Gestopt
+chat-compacting = Het gespreksgeheugen wordt ingekort…
+chat-compacted = Gespreksgeheugen ingekort
+chat-compact-failed = Kan het gespreksgeheugen niet inkorten
+# Labels in the developer details of a tool call.
+chat-tool = Hulpmiddel
+chat-request = Verzoek
+chat-result = Resultaat
+chat-no-result = (geen resultaat)
+chat-running = bezig…
+# Error cards in the chat.
+err-nokey-title = De assistent heeft een DeepSeek-sleutel nodig
+err-nokey-body = Plak je sleutel in de instellingen van de assistent; hij wordt versleuteld opgeslagen voor deze gebruiker.
+err-nokey-action = Sleutel toevoegen
+err-network-title = Geen verbinding met DeepSeek
+err-network-body = Het verzoek is niet doorgekomen. Controleer de verbinding en probeer het opnieuw.
+err-other-title = Er ging iets mis
+err-other-body = De assistent kon dit antwoord niet afmaken.
+err-retry = Opnieuw proberen
+err-details = Details voor ontwikkelaars
+err-hide-details = Details verbergen
+
+## The assistant: list of chats and settings
+
+chats-title = Chats
+chats-removed = Chat uit de lijst verwijderd
+chats-undo = Ongedaan maken
+chats-empty = Nog geen chats
+chats-busy = Andere chats zijn beschikbaar zodra het antwoord klaar is
+settings-key = DeepSeek-sleutel
+settings-key-store-win = Versleuteld opgeslagen voor deze Windows-gebruiker (DPAPI); wordt nooit meer getoond en nergens heen gestuurd behalve naar DeepSeek.
+settings-key-store-mac = Opgeslagen in je macOS-sleutelhanger; wordt nooit meer getoond en nergens heen gestuurd behalve naar DeepSeek.
+settings-key-store-other = Opgeslagen in de gegevensmap van Heft voor deze gebruiker; wordt nergens heen gestuurd behalve naar DeepSeek.
+# Followed by the last four characters of the key.
+settings-key-saved = Sleutel opgeslagen
+settings-key-remove = Sleutel verwijderen
+settings-key-save = Opslaan
+settings-starting = De assistent wordt gestart…
+settings-key-checking = Sleutel controleren bij DeepSeek…
+settings-key-ok = De sleutel werkt.
+# $balance is an amount with its currency, like "12.50 USD".
+settings-key-ok-balance = De sleutel werkt. Saldo: { $balance }
+settings-key-rejected = DeepSeek heeft deze sleutel niet geaccepteerd. Verwijder hem en plak de juiste.
+settings-key-offline = DeepSeek was niet bereikbaar om de sleutel te controleren; hij is wel opgeslagen.
+# Link; platform.deepseek.com is an address, keep it.
+settings-key-get = Haal een sleutel op via platform.deepseek.com
+settings-model = Model
+# How long the model thinks before answering.
+settings-reasoning = Redeneren
+effort-default = Standaard
+effort-off = Uit
+effort-low = Laag
+effort-high = Hoog
+effort-max = Max
+settings-actions = Acties
+settings-details = Details altijd tonen (verzoeken en resultaten)
+settings-memory = Geheugen
+# $pct is a whole number of percent.
+settings-memory-used = Deze chat gebruikt { $pct }%
+settings-memory-hint = Als het vol raakt, kort de assistent het gesprek zelf in.
+
+## The assistant: what it is doing, as lines in the chat (running / done)
+## $path is a folder name, $title a finding's name, $what a file type or name, $query a web search, $host a site.
+
+act-overview-run = De schijf in zijn geheel bekijken
+act-overview-done = De schijf in zijn geheel bekeken
+act-list-run = Kijken in { $path }
+act-list-done = Gekeken in { $path }
+act-describe-run = { $path } onderzoeken
+act-describe-done = { $path } onderzocht
+act-find-run = Zoeken naar { $what }
+act-find-done = Gezocht naar { $what }
+act-find-files-run = Bestanden zoeken
+act-find-files-done = Bestanden doorzocht
+act-detect-run = Caches, builds en tijdelijke bestanden controleren
+act-detect-done = Caches, builds en tijdelijke bestanden gecontroleerd
+act-query-run = Tellen in de scan
+act-query-done = Geteld in de scan
+act-look-run = De kaart van { $path } bekijken
+act-look-done = De kaart van { $path } bekeken
+act-look-disk-run = De kaart van de schijf bekijken
+act-look-disk-done = De kaart van de schijf bekeken
+act-image-run = De afbeelding bestuderen
+act-image-done = De afbeelding bestudeerd
+act-apps-run = Geïnstalleerde programma’s controleren
+act-apps-done = Geïnstalleerde programma’s gecontroleerd
+act-web-search-run = Zoeken op internet: “{ $query }”
+act-web-search-done = Gezocht op internet: “{ $query }”
+act-web-read-run = { $host } lezen
+act-web-read-done = { $host } gelezen
+act-flag-run = Markeren: { $title }
+act-flag-done = Gemarkeerd: { $title }
+act-unflag-run = Markering weghalen: { $title }
+act-unflag-done = Markering weggehaald: { $title }
+act-highlight-run = { $path } uitlichten
+act-highlight-done = { $path } uitgelicht
+act-summary-run = De samenvatting schrijven
+act-summary-done = De samenvatting geschreven
+act-tip-run = Een tip schrijven
+act-tip-done = Een tip achtergelaten
+act-clear-run = Mijn markeringen wissen
+act-clear-done = Mijn markeringen gewist
+act-skill-run = De gids voor schijfanalyse openen
+act-skill-done = De gids voor schijfanalyse geopend
+act-read-run = Een bestand lezen
+act-read-done = Een bestand gelezen
+# $name is a tool's technical name.
+act-other-run = Bezig…
+act-other-done = { $name } uitgevoerd
+# $action is one of the …-done lines above, with a small first letter (except in German).
+act-failed = Mislukt: { $action }
+act-thinking-run = Nadenken…
+act-thinking-done = Nagedacht
+# Collapsed block of a finished answer: "4 actions · 6 s".
+act-count = { $n ->
+    [one] { $n } actie
+   *[other] { $n } acties
+}
+
+## Ready-made groups the assistant finds (detect). Title: short, a kind of thing.
+## Consequence: what happens after removal, lowercase, no full stop.
+
+detect-build-title = Buildresultaten
+detect-build-consequence = wordt opnieuw gemaakt bij de volgende build van dat project; de eerste build duurt langer
+detect-deps-title = Projectafhankelijkheden (node_modules, venv)
+detect-deps-consequence = wordt hersteld met npm install of pip install in dat project
+detect-pkg-cache-title = Caches van pakketbeheerders
+detect-pkg-cache-consequence = pakketten worden opnieuw gedownload wanneer dat nodig is
+detect-app-cache-title = Browser- en app-caches
+detect-app-cache-consequence = apps maken ze opnieuw aan; sluit eerst de app
+detect-temp-title = Tijdelijke bestanden
+detect-temp-consequence = niets; bestanden die in gebruik zijn worden overgeslagen
+detect-logs-title = Logbestanden
+detect-logs-consequence = alleen nodig bij het oplossen van problemen
+detect-dumps-title = Crashdumps
+detect-dumps-consequence = alleen ontwikkelaars die oude crashes analyseren hebben ze nodig
+detect-old-downloads-title = Oude installatieprogramma’s en schijfkopieën in Downloads
+detect-old-downloads-consequence = download opnieuw als je het opnieuw moet installeren
+detect-big-old-title = Grote bestanden die al ruim een jaar ongewijzigd zijn
+detect-big-old-consequence = hangt af van het bestand: controleer ze stuk voor stuk
+detect-duplicates-title = Grote bestanden die dubbel lijken te zijn
+detect-duplicates-consequence = zelfde naam en grootte in verschillende mappen; bewaar één kopie (de inhoud is niet vergeleken)
+detect-recycle-title = Prullenbak
+detect-recycle-title-mac = Prullenmand
+detect-recycle-consequence = verwijderde bestanden kunnen niet meer worden hersteld
+detect-system-files-title = Sluimerstand- en wisselbestanden
+detect-system-files-consequence = door het systeem beheerd; verklein ze via de systeeminstellingen, verwijder ze nooit
+detect-models-title = Gewichten van AI-modellen
+detect-models-consequence = de modellen moeten opnieuw worden gedownload (vaak vele GB)
+detect-vm-title = Virtuele machines en Docker-schijven
+detect-vm-consequence = alles in de virtuele machine of container gaat verloren
+detect-games-title = Spelbibliotheken
+detect-games-consequence = spellen moeten opnieuw worden gedownload; verwijder ze via de launcher
+detect-old-system-title = Vorige Windows-installatie
+detect-old-system-consequence = je kunt niet meer terug naar de vorige Windows-versie; verwijder dit via Schijfopruiming
+detect-backups-title = Back-ups van apparaten
+detect-backups-consequence = de back-up gaat verloren; bewaar de nieuwste
+detect-other-title = Overig
+
+## Made-up findings for screenshots and testing (HEFT_AI_DEMO). Written like the assistant's.
+
+demo-rust-title = Rust-buildresultaten
+demo-rust-reason = Gecompileerde bestanden van Rust-projecten (target-mappen naast Cargo.toml). Cargo schrijft ze bij elke build en kan ze altijd opnieuw maken; incrementele caches groeien in de loop van maanden onbeperkt.
+demo-rust-consequence = wordt opnieuw gemaakt bij de volgende cargo build, die eenmalig langer duurt
+demo-tools-title = Caches van hulpprogramma’s
+demo-tools-reason = Caches van Python, testrunners en webbundelaars. Elk programma vult ze bij de volgende start weer aan.
+demo-tools-consequence = de eerste run van elk programma is iets trager
+demo-node-title = Node.js-afhankelijkheden
+demo-node-reason = Geïnstalleerde npm-pakketten van JavaScript-projecten. npm install herstelt ze uit package-lock.json, maar een oud project laat zich soms niet meer netjes installeren.
+demo-node-consequence = voer npm install uit in het project voordat je er weer mee werkt
+demo-venv-title = Virtuele Python-omgevingen
+demo-venv-reason = Aparte Python-installaties met de pakketten van een project. Ze worden opnieuw gemaakt uit requirements of pyproject, met een download als prijs.
+demo-venv-consequence = maak opnieuw aan met uv sync of pip install -r requirements.txt
+demo-dist-title = Build- en releaseresultaten
+demo-dist-reason = Mappen die meestal gegenereerde bestanden bevatten, maar soms de enige kopie van een releasebuild. Kijk erin voordat je ze verwijdert.
+demo-dist-consequence = wordt opnieuw gemaakt door de build van het project, als die nog werkt
+demo-git-title = Git-geschiedenis
+demo-git-reason = De volledige geschiedenis van elke repository. Als je die verwijdert, raak je elke commit kwijt die nergens naartoe is gepusht.
+# $name is a folder name, $share a percentage.
+demo-summary-share = { $name }: { $share } van deze map
+demo-summary-build = { $n ->
+    [one] Buildresultaten en afhankelijkheden van { $n } project, verspreid over veel mappen
+   *[other] Buildresultaten en afhankelijkheden van { $n } projecten, verspreid over veel mappen
+}
+demo-largest-label = grootste bestand
+demo-largest-note = Het grootste afzonderlijke bestand in deze scan.
+# $title is a finding's name, $size a size.
+demo-tip-first = { $title }: { $size }. Met cargo clean in elk project maak je dit vrij.
+demo-tip-sort = Schakel over naar “Op schijf” om te zien wat echt ruimte op de schijf inneemt.
+demo-status = caches in AppData controleren

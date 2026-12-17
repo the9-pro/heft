@@ -1,0 +1,10 @@
+/target
+/dist
+*.log
+.DS_Store
+/THIRD_PARTY_LICENSES.html
+.env
+.env.*
+*.sec
+*.p12
+*.pfx

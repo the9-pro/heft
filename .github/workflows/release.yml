@@ -1,0 +1,309 @@
+name: Release
+
+# Push an annotated tag like v0.2.0 (its message becomes the release notes; without
+# one, the matching "## 0.2.0" section of CHANGELOG.md, else GitHub's generated notes).
+# The tag must match the version in Cargo.toml. A tag with a hyphen (v0.3.0-beta.1)
+# makes a prerelease, which releases/latest and the updater skip.
+#
+# Assets (contract for the updater and the website: docs/UPDATES.md):
+#   Heft-windows-x64.exe, Heft-windows-x64.zip
+#   Heft-macos-arm64.zip, Heft-macos-arm64.dmg
+#   Heft-macos-x64.zip, Heft-macos-x64.dmg      (optional: the release goes out without them if that build fails)
+#   SHA256SUMS.txt, latest.json, and a minisign signature <file>.minisig for each of them
+#
+# Secrets:
+#   HEFT_UPDATE_KEY       minisign secret key (unencrypted) that signs the assets; required.
+#   Windows code signing through SignPath, on when SIGNPATH_API_TOKEN is set, with the
+#   repository variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+#   SIGNPATH_POLICY_SLUG (default release-signing), SIGNPATH_ARTIFACT_SLUG (optional).
+#   macOS Developer ID signing and notarization, on when APPLE_CERTIFICATE_P12 is set:
+#   APPLE_CERTIFICATE_P12 (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY
+#   ("Developer ID Application: Name (TEAMID)"), APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID.
+#   Without them the builds are published unsigned and the notes say so.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        name: Tag matches Cargo.toml
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$version" != "$cargo_version" ]; then
+            echo "::error::tag $tag does not match version $cargo_version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Release notes
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
+          : > notes.md
+          if [ "$(git cat-file -t "$tag")" = "tag" ]; then
+            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > notes.md
+          fi
+          if [ ! -s notes.md ] || [ "$(tr -d '[:space:]' < notes.md)" = "" ]; then
+            if [ -f CHANGELOG.md ]; then
+              awk -v v="$version" '
+                /^## / { if (on) exit; h=$0; sub(/^## +\[?v?/, "", h); split(h, w, /[] ]/); if (w[1] == v) { on=1; next } }
+                on { print }
+              ' CHANGELOG.md > notes.md
+            fi
+          fi
+          echo "--- notes ---"; cat notes.md
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Third-party licenses
+        run: |
+          curl -fsSL -o about.tgz https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "$(curl -fsSL https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz.sha256 | cut -d' ' -f1)  about.tgz" | sha256sum -c -
+          tar -xzf about.tgz --strip-components=1 -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/cargo-about" generate --locked -c tools/about.toml tools/about.hbs -o THIRD_PARTY_LICENSES.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepare
+          path: |
+            notes.md
+            THIRD_PARTY_LICENSES.html
+
+  windows:
+    needs: prepare
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Keep build paths out of the binaries
+        shell: bash
+        run: sh tools/ci-path-flags.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepare
+          path: prepare
+      - id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: target/release/heft.exe
+      - name: Sign with SignPath
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "target/release/heft.exe"
+          $codesigned = "false"
+          if (Test-Path signed/heft.exe) {
+            $exe = "signed/heft.exe"
+            $sig = Get-AuthenticodeSignature $exe
+            if ($sig.Status -ne "Valid") { throw "SignPath returned an exe with signature status $($sig.Status)" }
+            $codesigned = "true"
+          }
+          New-Item -ItemType Directory -Force dist, pkg | Out-Null
+          Copy-Item $exe dist/Heft-windows-x64.exe
+          Copy-Item $exe pkg/heft.exe
+          Copy-Item LICENSE, THIRD_PARTY.md pkg/
+          Copy-Item prepare/THIRD_PARTY_LICENSES.html pkg/
+          Compress-Archive -Path pkg/* -DestinationPath dist/Heft-windows-x64.zip
+          Set-Content -NoNewline -Path dist/codesigned-windows.txt -Value $codesigned
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-windows
+          path: dist/*
+
+  macos:
+    needs: prepare
+    runs-on: macos-15
+    # The Intel build is cross-compiled on the Apple Silicon runner; if it fails,
+    # the release goes out with the arm64 build only.
+    continue-on-error: ${{ matrix.optional }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, target: aarch64-apple-darwin, optional: false }
+          - { arch: x64, target: x86_64-apple-darwin, optional: true }
+    env:
+      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: ${{ matrix.target }}
+      - name: Keep build paths out of the binaries
+        shell: bash
+        run: sh tools/ci-path-flags.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepare
+          path: prepare
+      - name: Bundle
+        run: |
+          sh tools/bundle-macos.sh build target/${{ matrix.target }}/release/heft
+          cp LICENSE THIRD_PARTY.md prepare/THIRD_PARTY_LICENSES.html build/Heft.app/Contents/Resources/
+      - name: Developer ID signature
+        if: env.APPLE_CERTIFICATE_P12 != ''
+        env:
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          kc="$RUNNER_TEMP/sign.keychain-db"; kcpass=$(openssl rand -hex 16)
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" build/Heft.app/Contents/MacOS/heft
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" build/Heft.app
+          codesign --verify --strict --verbose=2 build/Heft.app
+      - name: Notarize app
+        if: env.APPLE_CERTIFICATE_P12 != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          ditto -c -k --keepParent build/Heft.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple build/Heft.app
+      - name: Package
+        env:
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          name="Heft-macos-${{ matrix.arch }}"
+          mkdir -p dist dmg
+          ditto -c -k --keepParent build/Heft.app "dist/$name.zip"
+          cp -R build/Heft.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Heft -srcfolder dmg -format UDZO -ov "dist/$name.dmg"
+          if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+            codesign --force --timestamp --sign "$IDENTITY" "dist/$name.dmg"
+            xcrun notarytool submit "dist/$name.dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            xcrun stapler staple "dist/$name.dmg"
+            printf true > "dist/codesigned-macos-${{ matrix.arch }}.txt"
+          else
+            printf false > "dist/codesigned-macos-${{ matrix.arch }}.txt"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-macos-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    needs: [prepare, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepare
+          path: prepare
+      - name: Notes
+        run: |
+          cp prepare/notes.md notes.md
+          if [ "$(tr -d '[:space:]' < notes.md)" = "" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -q .body > notes.md
+          fi
+          win=$(cat dist/codesigned-windows.txt)
+          mac=true
+          for f in dist/codesigned-macos-*.txt; do [ "$(cat "$f")" = true ] || mac=false; done
+          rm dist/codesigned-*.txt
+          echo "WIN_CODESIGNED=$win" >> "$GITHUB_ENV"
+          echo "MAC_CODESIGNED=$mac" >> "$GITHUB_ENV"
+          cp notes.md body.md
+          {
+            echo
+            echo "---"
+            echo
+            if [ "$win" != true ]; then
+              echo "**Windows:** this build is not code-signed. SmartScreen may show \"Windows protected your PC\": choose *More info* → *Run anyway*."
+              echo
+            fi
+            if [ "$mac" != true ]; then
+              echo "**macOS:** this build is not notarized by Apple. On first launch macOS refuses to open it: open *System Settings → Privacy & Security* and click *Open Anyway* (or run \`xattr -dr com.apple.quarantine /Applications/Heft.app\`)."
+              echo
+            fi
+            echo "Every file has a minisign signature (\`.minisig\`) made with the key in [\`tools/update-key.pub\`](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/tools/update-key.pub); checksums are in \`SHA256SUMS.txt\`."
+          } >> body.md
+      - name: Sign and write the manifest
+        env:
+          HEFT_UPDATE_KEY: ${{ secrets.HEFT_UPDATE_KEY }}
+        run: |
+          if [ -z "$HEFT_UPDATE_KEY" ]; then echo "::error::secret HEFT_UPDATE_KEY is not set"; exit 1; fi
+          curl -fsSL -o minisign.tgz https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign.tgz" | sha256sum -c -
+          tar -xzf minisign.tgz -C "$RUNNER_TEMP"
+          ms="$RUNNER_TEMP/minisign-linux/x86_64/minisign"
+          key="$RUNNER_TEMP/update.key"
+          umask 077; printf '%s\n' "$HEFT_UPDATE_KEY" > "$key"
+          sign() { "$ms" -S -s "$key" -m "$1" -t "file:$(basename "$1") version:$VERSION"; "$ms" -V -p tools/update-key.pub -m "$1" -q; }
+          for f in dist/*; do sign "$f"; done
+          python3 tools/release-manifest.py --dist dist --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --notes notes.md --windows-codesigned "$WIN_CODESIGNED" --macos-codesigned "$MAC_CODESIGNED"
+          sign dist/latest.json
+          (cd dist && sha256sum $(ls | grep -v '\.minisig$') > ../SHA256SUMS.txt) && mv SHA256SUMS.txt dist/
+          sign dist/SHA256SUMS.txt
+          rm "$key"
+          ls -l dist
+      - name: Publish
+        run: |
+          pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
+          # A draft first, so releases/latest never points at a release with half of its files.
+          gh release create "$TAG" --verify-tag --draft $pre --title "The9Pro Heft $VERSION" --notes-file body.md
+          gh release upload "$TAG" dist/*
+          gh release edit "$TAG" --draft=false

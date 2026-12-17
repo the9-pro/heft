@@ -1,0 +1,29 @@
+[package]
+name = "heft-ai"
+description = "AI assistant layer of Heft: the DeepSeek Harness engine in-process, the tools it calls and the suggestions it produces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+heft-core = { path = "../heft-core" }
+heft-i18n = { path = "../heft-i18n" }
+dsh-qjs = { path = "../dsh-qjs" }
+parking_lot = "0.12.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+rusqlite = { version = "0.41.1", features = ["bundled", "hooks"] }
+ureq = "3.5.1"
+flate2 = "1.1.11"
+base64 = "0.22.1"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1.10.3"
+
+[dev-dependencies]
+tempfile = "3"

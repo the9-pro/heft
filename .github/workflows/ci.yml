@@ -1,0 +1,63 @@
+name: CI
+
+# Windows and macOS builds on every push to main and on pull requests; also on a
+# ci-* tag or by hand (Actions > CI > Run workflow).
+on:
+  push:
+    branches: [main]
+    tags: ["ci-*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build on macOS
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    if: >-
+      !github.event.repository.private
+      || github.event_name == 'workflow_dispatch'
+      || startsWith(github.ref, 'refs/tags/ci-')
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Keep build paths out of the binaries
+        shell: bash
+        run: sh tools/ci-path-flags.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --workspace --locked
+      - run: cargo test --release -p heft-core --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: heft-windows
+          path: target/release/heft.exe
+
+  macos:
+    if: >-
+      (!github.event.repository.private && github.event_name != 'workflow_dispatch')
+      || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Keep build paths out of the binaries
+        shell: bash
+        run: sh tools/ci-path-flags.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --workspace --locked
+      - run: cargo test --release -p heft-core --locked
+      - run: sh tools/bundle-macos.sh target/release && cd target/release && ditto -c -k --keepParent Heft.app Heft-macos-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: heft-macos
+          path: target/release/Heft-macos-arm64.zip

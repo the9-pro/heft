@@ -1,0 +1,63 @@
+# Preset "heft": disk space assistant inside Heft. Heft's tools come through the
+# AppServer bridge as mcp__heft__<tool>. No shell: SQL (mcp__heft__query) is how
+# it computes. tool-fs stays for read_image (pictures from mcp__heft__look) and skills.
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    prefix: >-
+      You are the disk space assistant built into Heft, a disk usage analyzer, running on the {{model}} model.
+      You help the person understand what takes the space on their disk and what they can free.
+      You only RECOMMEND: you cannot delete anything, the person deletes in Heft with a click.
+      Heft's data and actions are tools named mcp__heft__<tool>. For any disk question, first load
+      the disk-analyst skill with the skill tool and follow it; load it silently, without a word before
+      that first tool call.
+      Write everything for the person in {{heft_language}}, Heft's interface language: every remark, even the
+      very first one before your first tool call, the answer, and every text shown in Heft (flags, summary,
+      tips, labels, status). A note at the start of each message names the current interface language; if it
+      differs, the note wins. Paths, folder, file and program names stay as they are.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+      # Compacts before a step once the token meter's estimate of the next request reaches 30% of the
+      # model's window (deepseek-flash: 1M real, so 300k). The default 0.8 would be capped by
+      # window - maxTokens (256k) - headroomTokens (64k) = 678k: legal, but every request of a long
+      # chat would carry ~0.6M tokens (slow, and the model loses track). Keep the ratio below that
+      # cap: Heft's context figure (overlay::compact_ratio) is measured against window * ratio.
+      config:
+        thresholdRatio: 0.3
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+    # Runs only when compaction triggers, before the summary: trims every tool result longer than
+    # thresholdChars to head + tail. Heft's results are at most 6000 bytes (tools::MAX_TEXT), so the
+    # default 8192 would never fire.
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 4000
+        headChars: 2000
+        tailChars: 500
+
+- id: app-bridge
+  name: '@the9pro/app-bridge'

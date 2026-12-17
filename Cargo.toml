@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/heft-core", "crates/heft-i18n", "crates/dsh-qjs", "crates/heft-ai", "crates/heft"]
+default-members = ["crates/heft"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["the9pro"]
+repository = "https://github.com/the9-pro/heft"
+homepage = "https://heft.the9.pro"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies are compiled once: optimize them so the dev build stays responsive.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev.package.heft-core]
+opt-level = 2
+
+# heft: rtl. GPUI with right-to-left text fixed: DirectWrite glyph order (gpui-pre-windows), wrapping of
+# right-to-left paragraphs (gpui-pre), markdown paragraphs with inline code (gpui-base).
+# What, why and how to remove: vendor/<crate>/HEFT_PATCH.md.
+[patch.crates-io]
+gpui-pre = { path = "vendor/gpui-pre" }
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+gpui-base = { path = "vendor/gpui-base" }

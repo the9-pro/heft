@@ -1,0 +1,478 @@
+### Heft — русский. Ключи и комментарии к ним: en.ftl.
+
+## Числа, размеры, даты
+
+unit-b = Б
+unit-kb = КБ
+unit-mb = МБ
+unit-gb = ГБ
+unit-tb = ТБ
+unit-auto = Авто
+size = { $value }{" "}{ $unit }
+percent = { $value }{" "}%
+date = { $d }.{ $m }.{ $y }
+datetime = { $date } { $time }
+seconds = { $s }{" "}с
+ago-now = только что
+ago-min = { $n }{" "}мин назад
+ago-hours = { $n }{" "}ч назад
+ago-days = { $n ->
+    [one] { $n } день назад
+    [few] { $n } дня назад
+   *[many] { $n } дней назад
+}
+
+## Общее
+
+cancel = Отмена
+close = Закрыть
+reveal-explorer = Показать в Проводнике
+reveal-finder = Показать в Finder
+
+## Панель инструментов
+
+toolbar-drives = Диски
+toolbar-choose-folder = Выбрать папку…
+toolbar-scan-parent = Сканировать родительскую папку
+toolbar-stop = Остановить
+toolbar-rescan = Пересканировать
+toolbar-show-files = Показывать файлы в дереве
+toolbar-treemap = Карта
+toolbar-findings-only = Только находки помощника
+toolbar-admin = Администратор
+toolbar-admin-waiting = Ждём подтверждения…
+toolbar-admin-tip = Прочитать защищённые папки без перезапуска
+search-placeholder = Поиск по имени
+
+mode-size = Размер
+mode-allocated = На диске
+mode-files = Файлы
+mode-percent = Доля
+
+tab-tree = Дерево
+tab-top-files = Крупные файлы
+tab-extensions = Расширения
+
+## Колонки таблицы
+
+col-name = Имя
+col-size = Размер
+col-allocated = На диске
+col-files = Файлы
+col-folders = Папки
+col-percent = % от родителя
+col-modified = Изменён
+col-path = Путь
+col-extension = Расширение
+
+table-scanning = Сканирование…
+table-unreadable = Не удалось прочитать папку
+table-unreadable-hint = Попробуйте от имени администратора
+table-no-match = Ничего не найдено
+table-empty = Папка пуста
+table-deleting = удаляется…
+panel-after-scan = Будет доступно после сканирования
+panel-empty = Здесь пока пусто
+
+## Типы файлов
+
+type-video = Видео
+type-audio = Аудио
+type-images = Изображения
+type-archives = Архивы
+type-documents = Документы
+type-code = Код и текст
+type-programs = Программы
+type-data = Базы и образы дисков
+type-models = ИИ-модели
+type-system = Система
+type-other = Прочее
+
+## Карта
+
+map-spotlight = Подсветка
+map-folder = Папка
+map-small-items = Мелочь
+map-items = { $n ->
+    [one] { $n } объект
+    [few] { $n } объекта
+   *[many] { $n } объектов
+}
+map-share = { $share } карты
+
+## Строка состояния
+
+status-scanning = Сканирование
+status-stopped = Остановлено
+status-done = Готово
+status-files = Файлы
+status-folders = Папки
+status-size = Размер
+status-allocated = На диске
+status-time = Время
+status-rate = { $n } файлов/с
+elev-waiting = Ждём подтверждения администратора…
+elev-queued = Защищённые папки будут прочитаны после сканирования
+elev-reading = Читаем защищённые папки…
+elev-done = Защищённые папки прочитаны
+elev-declined = В правах администратора отказано
+denied-count = { $n } без доступа
+denied-hint-mac = Разрешите «Полный доступ к диску» в Системных настройках › Конфиденциальность и безопасность, затем нажмите, чтобы перечитать эти папки
+denied-hint-reread = Нажмите, чтобы перечитать эти папки
+denied-hint-admin = Нажмите, чтобы прочитать их от имени администратора без перезапуска
+free-of = свободно { $free } из { $total }
+
+## Стартовый экран
+
+start-title = Что занимает место?
+start-subtitle = Выберите диск или папку либо перетащите папку сюда
+start-volumes = Диски
+start-recent = Недавние папки
+
+## Контекстное меню строки
+
+menu-open = Открыть
+menu-copy-path = Копировать путь
+menu-scan-folder = Сканировать эту папку
+menu-ask-ai = Спросить помощника об этой папке
+menu-trash = В корзину
+menu-trash-mac = В корзину
+menu-delete = Удалить навсегда
+
+## Удаление
+
+remove-trash-title = Переместить в корзину?
+remove-trash-title-mac = Переместить в корзину?
+remove-delete-title = Удалить навсегда?
+remove-trash-ok = В корзину
+remove-trash-ok-mac = В корзину
+remove-delete-ok = Удалить
+remove-cannot-undo = Это нельзя отменить.
+remove-self-warning = Здесь лежит сам Heft. После удаления он перестанет работать.
+remove-nothing = Удалять нечего: этих путей уже нет в сканировании
+remove-items = { $n ->
+    [one] { $n } объект
+    [few] { $n } объекта
+   *[many] { $n } объектов
+}
+op-failed = Не получилось: { $error }
+
+## Слепки
+
+snapshot-age = Слепок · { $age }
+snapshot-updating = обновляется…
+snapshot-shown = Показан слепок от { $when }.
+snapshot-refreshing = В фоне идёт свежее сканирование, оно заменит слепок, когда закончится.
+snapshot-rescan = Пересканируйте, чтобы обновить.
+snapshot-offer = Диск изменился в папках из анализа. Обновить анализ?
+snapshot-offer-update = Обновить
+
+## Версия в заголовке
+
+version-tip = Сборка { $build } · О программе и обновления
+version-new-tip = Доступна новая версия: { $version }
+version-restart = Доступна новая версия: перезапустить
+
+## О программе и обновления
+
+upd-stable = Стабильная
+upd-dev-build = Сборка для разработки
+upd-current = Текущая версия { $version } · { $kind }
+upd-checking = Проверяем обновления…
+upd-not-checked = Ещё не проверялось
+upd-last-checked = Проверено { $ago }
+upd-check-now = Проверить сейчас
+upd-up-to-date = У вас последняя версия.
+upd-check-failed = Не удалось проверить обновления: { $error }
+upd-new-version = Доступна новая версия: { $version }
+upd-downloading = Скачиваем и проверяем подпись… { $done } из { $total }
+upd-installed = Установлена версия { $version }
+upd-restart-hint = Перезапустите Heft, чтобы её запустить. Откроется та же папка.
+upd-restart = Перезапустить
+upd-failed = Обновление не установилось
+upd-release-page = Страница выпуска
+upd-install = Обновить
+upd-no-install-build = Heft запущен из папки сборки: скачайте выпуск вручную.
+upd-no-install-readonly = В папку программы нельзя писать: скачайте выпуск вручную.
+upd-no-install-bundle = Heft запущен не из Heft.app: скачайте выпуск вручную.
+upd-no-install = Скачайте выпуск вручную.
+upd-download = Скачать
+upd-whats-new = Что нового в Heft { $version }
+upd-current-label = Сейчас
+upd-new-label = Новая версия
+upd-no-notes = Описания выпуска нет.
+upd-skip = Пропустить эту версию
+upd-skipped = Пропущена: точки на версии для этого выпуска не будет
+upd-auto = Проверять обновления автоматически
+upd-build = Сборка { $build }
+upd-err-key = неверный открытый ключ: { $error }
+upd-err-signature = неверная подпись: { $error }
+upd-err-signature-text = неверная подпись: это не текст
+upd-err-verify = подпись не сходится: { $error }
+upd-err-manifest = неверное описание выпуска: { $error }
+upd-err-manifest-other = описание выпуска подписано для другого файла
+upd-err-address = неожиданный адрес загрузки { $url }
+upd-err-file-other = файл подписан как другой файл
+upd-err-too-large = файл больше, чем сказано в описании выпуска
+upd-err-size = скачано { $got } байт, ожидалось { $want }
+upd-err-checksum = контрольная сумма SHA-256 не совпала
+upd-err-no-build = в этом выпуске нет сборки для этого компьютера
+upd-err-move-old = не удалось отодвинуть работающую копию: { $error }
+upd-err-move-new = не удалось поставить новую версию на место: { $error }
+upd-err-archive = в скачанном архиве нет Heft.app
+lang-label = Язык
+lang-system = Как в системе ({ $name })
+mcp-connect-title = Подключить к своему ИИ-агенту
+mcp-connect-hint = Claude Code, Codex и другие агенты смогут читать сканы Heft. Скопируйте текст настройки и вставьте его агенту.
+mcp-connect-copy = Скопировать текст
+mcp-connect-copied = Скопировано. Вставьте в чат агента: он сам подключит Heft.
+
+## Помощник: вердикты
+
+verdict-safe = Безопасно
+verdict-probably-safe = Скорее безопасно
+verdict-review = Проверьте сами
+verdict-keep = Оставить
+ai-group-keep = Лучше не трогать
+
+## Помощник: панель находок
+
+ai-chip = ИИ
+ai-chip-error = ИИ · ошибка
+ai-chip-freeable = ИИ · { $size }
+ai-offline-tip = Помощник недоступен. Нажмите, чтобы открыть панель находок
+ai-insights = Находки
+ai-chat = Чат
+ai-thinking = Думает
+ai-steps = { $n ->
+    [one] { $n } шаг
+    [few] { $n } шага
+   *[many] { $n } шагов
+}
+ai-stop = Остановить
+ai-can-free = Можно освободить
+ai-nothing-yet = Пока ничего не отмечено. Помощник посмотрит на это сканирование и подскажет, что можно удалить; сам он ничего не удаляет.
+ai-analyze = Проанализировать диск
+ai-safe-and-probably = безопасно и скорее безопасно
+ai-what-takes = Что занимает место
+ai-selected = Выбрано: { $n }
+ai-trash-selected = В корзину…
+ai-trash-selected-mac = В корзину…
+ai-card-folders = { $n ->
+    [one] { $n } папка
+    [few] { $n } папки
+   *[many] { $n } папок
+}
+ai-card-after = после удаления:
+ai-card-more = и ещё { $n } поменьше
+ai-card-show = Показать
+ai-card-ask = Спросить помощника
+ai-card-hide = Скрыть
+ai-status-offline = помощник недоступен
+ai-status-starting = помощник запускается
+ai-status-nokey = добавьте ключ DeepSeek в настройках помощника
+ai-status-failed = ответ не получился
+
+ask-delete = Что можно удалить?
+ask-space = Что занимает больше всего места?
+ask-what-folder = Что это за папка?
+ask-folder = Что это за папка и можно ли что-то из неё удалить?
+ask-group = Расскажи подробнее о группе «{ $title }»: что в ней и что будет, если её удалить?
+
+## Помощник: чат
+
+chat-placeholder = Спросите помощника…
+chat-placeholder-queue = Пишите: отправится после ответа…
+chat-untitled = Без названия
+chat-new = Новый разговор
+chat-settings = Настройки помощника
+chat-settings-memory = Настройки помощника · память { $pct }%
+chat-jump-latest = К последнему
+chat-opening = Открываем разговор…
+chat-intro-title = Чем помочь?
+chat-intro-body = Помощник видит это сканирование: размеры папок, типы и возраст файлов. Он только советует, удаляете всегда вы сами.
+chat-queue-held = В очереди, не отправлено: ответ остановлен
+chat-queue-waiting = В очереди: отправится после ответа
+chat-send = Отправить
+chat-queue-now = Сейчас
+chat-queue-now-tip = Добавить в текущий ответ
+chat-send-tip = Отправить (Enter); Shift+Enter — новая строка
+chat-copied = Скопировано
+chat-stopped = Остановлено
+chat-compacting = Сжимаем память разговора…
+chat-compacted = Память разговора сжата
+chat-compact-failed = Не удалось сжать память разговора
+chat-tool = Инструмент
+chat-request = Запрос
+chat-result = Ответ
+chat-no-result = (пусто)
+chat-running = выполняется…
+err-nokey-title = Помощнику нужен ключ DeepSeek
+err-nokey-body = Вставьте ключ в настройках помощника; он хранится зашифрованным для этого пользователя.
+err-nokey-action = Ввести ключ
+err-network-title = Нет связи с DeepSeek
+err-network-body = Запрос не прошёл. Проверьте подключение и попробуйте ещё раз.
+err-other-title = Что-то пошло не так
+err-other-body = Помощник не смог закончить ответ.
+err-retry = Повторить
+err-details = Подробности для разработчика
+err-hide-details = Скрыть подробности
+
+## Помощник: разговоры и настройки
+
+chats-title = Разговоры
+chats-removed = Разговор убран из списка
+chats-undo = Вернуть
+chats-empty = Разговоров пока нет
+chats-busy = Другие разговоры откроются, когда ответ закончится
+settings-key = Ключ DeepSeek
+settings-key-store-win = Хранится зашифрованным для этого пользователя Windows (DPAPI); больше не показывается и уходит только в DeepSeek.
+settings-key-store-mac = Хранится в Связке ключей macOS; больше не показывается и уходит только в DeepSeek.
+settings-key-store-other = Хранится в папке данных Heft этого пользователя; уходит только в DeepSeek.
+settings-key-saved = Ключ сохранён
+settings-key-remove = Удалить ключ
+settings-key-save = Сохранить
+settings-starting = Помощник запускается…
+settings-key-checking = Проверяем ключ в DeepSeek…
+settings-key-ok = Ключ работает.
+settings-key-ok-balance = Ключ работает. Баланс: { $balance }
+settings-key-rejected = DeepSeek не принял этот ключ. Удалите его и вставьте правильный.
+settings-key-offline = Не удалось связаться с DeepSeek для проверки; ключ сохранён.
+settings-key-get = Получить ключ на platform.deepseek.com
+settings-model = Модель
+settings-reasoning = Вдумчивость
+effort-default = Как у модели
+effort-off = Выкл.
+effort-low = Низкая
+effort-high = Высокая
+effort-max = Максимум
+settings-actions = Действия
+settings-details = Всегда показывать подробности (запросы и ответы)
+settings-memory = Память
+settings-memory-used = Этот разговор занимает { $pct }%
+settings-memory-hint = Когда память заполнится, помощник сам сожмёт разговор.
+
+## Помощник: что он делает
+
+act-overview-run = Смотрю общую картину диска
+act-overview-done = Посмотрел общую картину диска
+act-list-run = Смотрю, что в { $path }
+act-list-done = Посмотрел, что в { $path }
+act-describe-run = Изучаю { $path }
+act-describe-done = Изучил { $path }
+act-find-run = Ищу { $what }
+act-find-done = Поискал { $what }
+act-find-files-run = Ищу файлы
+act-find-files-done = Поискал файлы
+act-detect-run = Проверяю кэши, сборки и временные файлы
+act-detect-done = Проверил кэши, сборки и временные файлы
+act-query-run = Считаю по данным сканирования
+act-query-done = Посчитал по данным сканирования
+act-look-run = Смотрю на карту { $path }
+act-look-done = Посмотрел на карту { $path }
+act-look-disk-run = Смотрю на карту диска
+act-look-disk-done = Посмотрел на карту диска
+act-image-run = Разглядываю картинку
+act-image-done = Разглядел картинку
+act-apps-run = Сверяюсь со списком программ
+act-apps-done = Сверился со списком программ
+act-web-search-run = Ищу в интернете: «{ $query }»
+act-web-search-done = Поискал в интернете: «{ $query }»
+act-web-read-run = Читаю страницу { $host }
+act-web-read-done = Прочитал страницу { $host }
+act-flag-run = Отмечаю: { $title }
+act-flag-done = Отметил: { $title }
+act-unflag-run = Снимаю отметку: { $title }
+act-unflag-done = Снял отметку: { $title }
+act-highlight-run = Подсвечиваю { $path }
+act-highlight-done = Подсветил { $path }
+act-summary-run = Пишу сводку
+act-summary-done = Написал сводку
+act-tip-run = Готовлю подсказку
+act-tip-done = Оставил подсказку
+act-clear-run = Убираю свои отметки
+act-clear-done = Убрал свои отметки
+act-skill-run = Открываю инструкцию по анализу диска
+act-skill-done = Открыл инструкцию по анализу диска
+act-read-run = Читаю файл
+act-read-done = Прочитал файл
+act-other-run = Работаю…
+act-other-done = Выполнил { $name }
+act-failed = Не вышло: { $action }
+act-thinking-run = Обдумываю…
+act-thinking-done = Обдумал задачу
+act-count = { $n ->
+    [one] { $n } действие
+    [few] { $n } действия
+   *[many] { $n } действий
+}
+
+## Готовые группы (detect)
+
+detect-build-title = Результаты сборки
+detect-build-consequence = соберутся заново при следующей сборке проекта; первая сборка будет дольше
+detect-deps-title = Зависимости проектов (node_modules, venv)
+detect-deps-consequence = восстанавливаются через npm install или pip install в проекте
+detect-pkg-cache-title = Кэши менеджеров пакетов
+detect-pkg-cache-consequence = пакеты скачаются заново, когда понадобятся
+detect-app-cache-title = Кэши браузеров и программ
+detect-app-cache-consequence = программы создадут их заново; сначала закройте программу
+detect-temp-title = Временные файлы
+detect-temp-consequence = ничего; занятые файлы система пропустит
+detect-logs-title = Журналы
+detect-logs-consequence = нужны только для поиска неполадок
+detect-dumps-title = Дампы сбоев
+detect-dumps-consequence = нужны только разработчикам для разбора старых сбоев
+detect-old-downloads-title = Старые установщики и образы в «Загрузках»
+detect-old-downloads-consequence = для переустановки скачаете заново
+detect-big-old-title = Большие файлы, которые не трогали больше года
+detect-big-old-consequence = зависит от файла: проверьте каждый
+detect-duplicates-title = Большие файлы, похожие на копии
+detect-duplicates-consequence = одинаковые имя и размер в разных папках; оставьте одну копию (содержимое не сравнивалось)
+detect-recycle-title = Корзина
+detect-recycle-title-mac = Корзина
+detect-recycle-consequence = удалённые файлы уже не восстановить
+detect-system-files-title = Файлы гибернации и подкачки
+detect-system-files-consequence = ими управляет система; уменьшайте их в настройках системы, не удаляйте
+detect-models-title = Веса ИИ-моделей
+detect-models-consequence = модели придётся скачать заново (часто это много гигабайт)
+detect-vm-title = Виртуальные машины и диски Docker
+detect-vm-consequence = всё внутри виртуальной машины или контейнера пропадёт
+detect-games-title = Библиотеки игр
+detect-games-consequence = игры придётся скачать заново; удаляйте их через лаунчер
+detect-old-system-title = Предыдущая установка Windows
+detect-old-system-consequence = откатиться к прежней Windows будет нельзя; удаляйте через «Очистку диска»
+detect-backups-title = Резервные копии устройств
+detect-backups-consequence = копия пропадёт; оставьте самую свежую
+detect-other-title = Прочее
+
+## Выдуманные находки для снимков (HEFT_AI_DEMO)
+
+demo-rust-title = Сборки Rust
+demo-rust-reason = Скомпилированные файлы проектов на Rust (папки target рядом с Cargo.toml). Cargo пишет их при каждой сборке и всегда может создать заново; инкрементальные кэши за месяцы разрастаются без предела.
+demo-rust-consequence = соберутся при следующем cargo build, один раз это займёт больше времени
+demo-tools-title = Кэши инструментов
+demo-tools-reason = Кэши Python, запускалок тестов и сборщиков веб-проектов. Каждый инструмент заполнит их снова при следующем запуске.
+demo-tools-consequence = первый запуск каждого инструмента будет чуть медленнее
+demo-node-title = Зависимости Node.js
+demo-node-reason = Установленные npm-пакеты проектов на JavaScript. npm install восстановит их по package-lock.json, но старый проект может уже не установиться без ошибок.
+demo-node-consequence = перед работой с проектом запустите в нём npm install
+demo-venv-title = Виртуальные окружения Python
+demo-venv-reason = Отдельные установки Python с пакетами проекта. Создаются заново по requirements или pyproject, но всё придётся скачать.
+demo-venv-consequence = создайте заново через uv sync или pip install -r requirements.txt
+demo-dist-title = Сборки и выпуски проектов
+demo-dist-reason = Папки, где обычно лежат сгенерированные файлы, но иногда и единственная копия собранного выпуска. Загляните внутрь, прежде чем удалять.
+demo-dist-consequence = соберутся заново сборкой проекта, если он ещё собирается
+demo-git-title = История Git
+demo-git-reason = Полная история каждого репозитория. Без неё пропадут все коммиты, которые никуда не отправлены.
+demo-summary-share = { $name }: { $share } этой папки
+demo-summary-build = { $n ->
+    [one] Сборки и зависимости { $n } проекта, разбросанные по многим папкам
+    [few] Сборки и зависимости { $n } проектов, разбросанные по многим папкам
+   *[many] Сборки и зависимости { $n } проектов, разбросанные по многим папкам
+}
+demo-largest-label = самый большой файл
+demo-largest-note = Самый большой файл в этом сканировании.
+demo-tip-first = { $title }: { $size }. Освободить место поможет cargo clean в каждом проекте.
+demo-tip-sort = Переключитесь на «На диске», чтобы увидеть, что на самом деле занимает место.
+demo-status = проверяю кэши в AppData
