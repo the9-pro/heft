@@ -51,7 +51,7 @@ Get the latest version from [Releases](https://github.com/the9-pro/heft/releases
 | macOS 12+, Apple Silicon | `Heft-macos-arm64.dmg` or `Heft-macos-arm64.zip` |
 | macOS 12+, Intel | `Heft-macos-x64.dmg` or `Heft-macos-x64.zip` |
 
-Builds that are not code-signed say so in the release notes, with the steps to open them: on Windows SmartScreen may ask to confirm (*More info* → *Run anyway*); on macOS open *System Settings → Privacy & Security* and click *Open Anyway*.
+Builds that are not code-signed say so in the release notes, with the steps to open them: on Windows SmartScreen may ask to confirm (*More info* → *Run anyway*); on macOS, if it says that Heft is damaged or cannot be opened, move Heft to Applications and run `xattr -dr com.apple.quarantine /Applications/Heft.app` once in Terminal.
 
 Each file has a [minisign](https://jedisct1.github.io/minisign/) signature (`.minisig`) and a line in `SHA256SUMS.txt`. To check a download:
 
