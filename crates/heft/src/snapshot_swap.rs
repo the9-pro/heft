@@ -187,7 +187,7 @@ impl HeftApp {
             self.ai_fill_demo(cx);
         } else {
             self.ai.hub.analyze();
-            if self.ai.cu.snap.key == heft_ai::KeyState::Missing {
+            if self.ai.cu.snap.needs_key() {
                 self.chat_sheet(crate::ai_chat::Sheet::Settings, cx);
             }
         }

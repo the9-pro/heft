@@ -23,6 +23,9 @@ pub struct Out {
     pub image: Option<Vec<u8>>,
 }
 
+/// Tools that change Heft's findings: they run one at a time, in order. The rest only read.
+pub const WRITES: &[&str] = &["flag", "unflag", "highlight", "summary", "tip", "status", "clear"];
+
 /// Hard cap on what one tool returns to the model.
 const MAX_TEXT: usize = 6000;
 

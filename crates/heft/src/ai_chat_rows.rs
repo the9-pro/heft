@@ -391,6 +391,7 @@ fn render_error(app: &WeakEntity<HeftApp>, p: &Pal, id: u64, kind: ErrorKind, te
                 .child(t(title)),
         )
         .child(div().text_size(px(12.5)).text_color(p.text2).child(t(body)))
+        .when(kind == ErrorKind::NoKey, |d| d.child(div().text_size(px(12.5)).text_color(p.text2).child(t("err-nokey-agents"))))
         .child(
             h_flex()
                 .gap_3()

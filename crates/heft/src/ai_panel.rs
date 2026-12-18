@@ -222,7 +222,7 @@ impl HeftApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.ai.hub.analyze();
                             // Findings appear here as they are flagged; without a key, ask for it.
-                            if this.ai.cu.snap.key == heft_ai::KeyState::Missing {
+                            if this.ai.cu.snap.needs_key() {
                                 this.chat_sheet(crate::ai_chat::Sheet::Settings, cx);
                             }
                             this.touch(P_AI, cx);

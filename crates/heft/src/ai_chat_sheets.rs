@@ -1,7 +1,8 @@
 //! In-panel sheets of the chat: the conversations list and the assistant
-//! settings (DeepSeek key, model, reasoning level, details, memory).
+//! settings (what runs it, key and provider, model, reasoning level, details, memory).
 
 use crate::ai_chat::Sheet;
+use crate::ai_chat_backend::{engine_shown, key_text};
 use crate::app::{HeftApp, P_AI};
 use crate::i18n::t;
 use crate::theme::Pal;
@@ -184,16 +185,49 @@ impl HeftApp {
 
     pub fn render_settings_sheet(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let snap = self.ai.cu.snap.clone();
-        let hover = p.hover;
         let mut el = v_flex().id("settings").flex_1().min_h_0().overflow_y_scroll().px(px(14.)).pb(px(14.));
-        // Key.
-        el = el.child(label("settings-key", p));
+        el = self.render_backend(el, &snap, p, cx);
+        let engine = engine_shown(&snap);
+        if engine {
+            el = self.render_provider(el, &snap, p, cx);
+            el = self.render_key(el, &snap, p, cx);
+        }
+        // Details and memory.
+        let details = snap.details;
+        el = el.child(label("settings-actions", p)).child(
+            h_flex()
+                .id("details")
+                .gap_2()
+                .py(px(4.))
+                .cursor_pointer()
+                .child(Icon::new(if details { Ico::SquareCheck } else { Ico::Square }).size_4().text_color(if details { p.accent } else { p.text3 }))
+                .child(div().text_size(px(12.5)).child(t("settings-details")))
+                .on_click(cx.listener(move |this, _, _, _| this.ai.hub.set_details(!details))),
+        );
+        // The engine's meter; an agent keeps its own context.
+        if engine && snap.via == Some(heft_ai::Via::Engine) {
+            let pct = (snap.context * 100.).round() as u32;
+            el = el.child(label("settings-memory", p)).child(
+                v_flex()
+                    .gap(px(4.))
+                    .child(div().text_size(px(12.)).text_color(if pct >= 70 { p.warn } else { p.text2 }).child(crate::i18n::tf("settings-memory-used", &[("pct", pct.into())])))
+                    .child(h_flex().h(px(4.)).w_full().rounded_full().bg(p.track).child(div().h_full().w(relative(snap.context.max(0.01))).rounded_full().bg(if pct >= 70 { p.warn } else { p.accent })))
+                    .child(div().text_size(px(11.)).text_color(p.text3).child(t("settings-memory-hint"))),
+            );
+        }
+        v_flex().flex_1().min_h_0().child(sheet_head("chat-settings", p, cx)).child(el).into_any_element()
+    }
+
+    /// The API key of the selected provider, its check, the engine's models and reasoning levels.
+    fn render_key(&mut self, mut el: Stateful<Div>, snap: &heft_ai::ChatState, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+        let hover = p.hover;
+        el = el.child(div().pt(px(12.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(p.text3).child(key_text(snap, "settings-key", "settings-api-key")));
         let store = if cfg!(windows) {
-            "settings-key-store-win"
+            key_text(snap, "settings-key-store-win", "settings-api-key-store-win")
         } else if cfg!(target_os = "macos") {
-            "settings-key-store-mac"
+            key_text(snap, "settings-key-store-mac", "settings-api-key-store-mac")
         } else {
-            "settings-key-store-other"
+            key_text(snap, "settings-key-store-other", "settings-api-key-store-other")
         };
         el = match &snap.key {
             KeyState::Present { hint } => el.child(
@@ -222,29 +256,36 @@ impl HeftApp {
         };
         let check = match &snap.key_check {
             heft_ai::KeyCheck::None => None,
-            heft_ai::KeyCheck::Checking => Some((p.text3, t("settings-key-checking").to_string())),
+            heft_ai::KeyCheck::Checking => Some((p.text3, key_text(snap, "settings-key-checking", "settings-api-key-checking"))),
             heft_ai::KeyCheck::Ok(b) if b.is_empty() => Some((p.v_safe, t("settings-key-ok").to_string())),
             heft_ai::KeyCheck::Ok(b) => Some((p.v_safe, crate::i18n::tf("settings-key-ok-balance", &[("balance", crate::i18n::Arg::Str(b))]))),
-            heft_ai::KeyCheck::Rejected => Some((p.warn, t("settings-key-rejected").to_string())),
-            heft_ai::KeyCheck::Offline => Some((p.warn, t("settings-key-offline").to_string())),
+            heft_ai::KeyCheck::Rejected => Some((p.warn, key_text(snap, "settings-key-rejected", "settings-api-key-rejected"))),
+            heft_ai::KeyCheck::Offline => Some((p.warn, key_text(snap, "settings-key-offline", "settings-api-key-offline"))),
         };
         if let Some((color, text)) = check {
             el = el.child(div().pt(px(6.)).text_size(px(12.5)).text_color(color).child(text));
         }
-        el = el.child(div().pt(px(6.)).text_size(px(11.5)).text_color(p.text3).child(t(store))).child(
-            div()
-                .id("key-link")
-                .pt(px(4.))
-                .text_size(px(11.5))
-                .text_color(p.accent)
-                .cursor_pointer()
-                .child(t("settings-key-get"))
-                .on_click(|_, _, cx| cx.open_url("https://platform.deepseek.com/api_keys")),
-        );
+        let keys_url = snap.api.provider.info().keys_url;
+        el = el.child(div().pt(px(6.)).text_size(px(11.5)).text_color(p.text3).child(store)).when(!keys_url.is_empty(), |d| {
+            d.child(
+                div()
+                    .id("key-link")
+                    .pt(px(4.))
+                    .text_size(px(11.5))
+                    .text_color(p.accent)
+                    .cursor_pointer()
+                    .child(key_text(snap, "settings-key-get", "settings-api-key-get"))
+                    .on_click(move |_, _, cx| cx.open_url(keys_url)),
+            )
+        });
         // Model.
         if !snap.models.is_empty() {
-            el = el.child(label("settings-model", p));
-            for (i, m) in snap.models.iter().enumerate() {
+            // Other providers' model is typed above.
+            let list = snap.api.provider == heft_ai::ApiProvider::DeepSeek;
+            if list {
+                el = el.child(label("settings-model", p));
+            }
+            for (i, m) in snap.models.iter().enumerate().filter(|_| list) {
                 let on = m.id == snap.model;
                 let id = m.id.clone();
                 el = el.child(
@@ -295,26 +336,6 @@ impl HeftApp {
                 el = el.child(seg);
             }
         }
-        // Details and memory.
-        let details = snap.details;
-        el = el.child(label("settings-actions", p)).child(
-            h_flex()
-                .id("details")
-                .gap_2()
-                .py(px(4.))
-                .cursor_pointer()
-                .child(Icon::new(if details { Ico::SquareCheck } else { Ico::Square }).size_4().text_color(if details { p.accent } else { p.text3 }))
-                .child(div().text_size(px(12.5)).child(t("settings-details")))
-                .on_click(cx.listener(move |this, _, _, _| this.ai.hub.set_details(!details))),
-        );
-        let pct = (snap.context * 100.).round() as u32;
-        el = el.child(label("settings-memory", p)).child(
-            v_flex()
-                .gap(px(4.))
-                .child(div().text_size(px(12.)).text_color(if pct >= 70 { p.warn } else { p.text2 }).child(crate::i18n::tf("settings-memory-used", &[("pct", pct.into())])))
-                .child(h_flex().h(px(4.)).w_full().rounded_full().bg(p.track).child(div().h_full().w(relative(snap.context.max(0.01))).rounded_full().bg(if pct >= 70 { p.warn } else { p.accent })))
-                .child(div().text_size(px(11.)).text_color(p.text3).child(t("settings-memory-hint"))),
-        );
-        v_flex().flex_1().min_h_0().child(sheet_head("chat-settings", p, cx)).child(el).into_any_element()
+        el
     }
 }

@@ -4,7 +4,7 @@
 //! HEFT_AI_SCRIPT="step;step;..." runs steps in order:
 //! `ask:<text>`, `say:<question>|<answer>` (a made-up exchange, no engine), `analyze`, `steer` (first queued message now), `stop`, `send` (held queue),
 //! `retry`, `new`, `open-last`, `view:chat|insights|chats|settings`, `details:on|off`,
-//! `wait:<seconds>`, `wait-working`, `wait-idle`, `quit`. While a turn runs, `ask` queues.
+//! `wait:<seconds>`, `wait-working`, `wait-idle`, `quit`, `via:auto|claude|codex|key` (what runs the turns). While a turn runs, `ask` queues.
 //! Snapshots: `wait-refresh` (the background rescan replaced the snapshot), `offer` (print
 //! whether a new analysis is offered, and the findings), `reanalyze` (its button),
 //! `wait-update` (a newer exe is in place), `restart`.
@@ -184,6 +184,12 @@ impl HeftApp {
             }
             // The key typed in the settings; taken from HEFT_AI_KEY so it never sits in a script.
             "setkey" => hub.set_key(&std::env::var("HEFT_AI_KEY").unwrap_or_default()),
+            // What the assistant runs through: auto|claude|codex|key.
+            "via" => {
+                if let Some(b) = heft_ai::Backend::parse(arg) {
+                    hub.set_backend(b)
+                }
+            }
             "view" => {
                 self.open_ai_panel(cx);
                 match arg {

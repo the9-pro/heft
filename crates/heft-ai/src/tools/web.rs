@@ -151,12 +151,82 @@ pub fn search(a: &Value) -> Res {
     Ok(Value::Object(envelope(n, rows, "If titles do not match the question, ignore the results. Otherwise read the best page with web_read(url) and cite it as source_url in flag.")))
 }
 
+/// A redirect target against the page it came from.
+fn join_url(base: &str, to: &str) -> String {
+    if to.starts_with("http://") || to.starts_with("https://") {
+        return to.to_string();
+    }
+    let scheme_end = base.find("://").map_or(0, |i| i + 3);
+    let host_end = base[scheme_end..].find('/').map_or(base.len(), |i| scheme_end + i);
+    if let Some(rest) = to.strip_prefix("//") {
+        return format!("{}{rest}", &base[..scheme_end]);
+    }
+    if to.starts_with('/') {
+        return format!("{}{to}", &base[..host_end]);
+    }
+    let dir_end = base.rfind('/').filter(|i| *i >= host_end).map_or(base.len(), |i| i + 1);
+    let prefix = if dir_end == base.len() && base.len() == host_end { format!("{base}/") } else { base[..dir_end].to_string() };
+    format!("{prefix}{to}")
+}
+
+/// The URL's host resolves only to public addresses.
+fn public_host(url: &str) -> Result<(), String> {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let rest = url.split_once("://").map_or(url, |r| r.1);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = authority.rsplit_once('@').map_or(authority, |r| r.1);
+    let (host, port) = match hostport.strip_prefix('[') {
+        Some(v6) => {
+            let (h, p) = v6.split_once(']').unwrap_or((v6, ""));
+            (h.to_string(), p.trim_start_matches(':').parse().unwrap_or(80))
+        }
+        None => match hostport.rsplit_once(':') {
+            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h.to_string(), p.parse().unwrap_or(80)),
+            _ => (hostport.to_string(), 80u16),
+        },
+    };
+    let addrs: Vec<IpAddr> = (host.as_str(), port).to_socket_addrs().map_err(|e| format!("fetch failed: {e}"))?.map(|a| a.ip()).collect();
+    let private = |ip: &IpAddr| match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
+        }
+        IpAddr::V6(v) => {
+            let s = v.segments();
+            v.is_loopback() || v.is_unspecified() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+                || v.to_ipv4_mapped().is_some_and(|m| m.is_loopback() || m.is_private() || m.is_link_local() || m.is_unspecified())
+        }
+    };
+    if addrs.is_empty() || addrs.iter().any(private) {
+        return Err("Only public web pages: this address is on this computer or the local network.".into());
+    }
+    Ok(())
+}
+
 pub fn read(a: &Value) -> Res {
     let url = s(a, "url").ok_or("url is required")?;
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Only http(s) URLs.".into());
     }
-    let mut resp = agent().get(url).header("User-Agent", UA).call().map_err(|e| format!("fetch failed: {e}"))?;
+    // Redirects followed by hand: every hop must be a public address (no loopback, LAN or link-local:
+    // a page or a file name must not steer the model into the computer's own services).
+    let no_redirects: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).max_redirects(0).build().into();
+    let mut url = url.to_string();
+    let mut hops = 0;
+    let mut resp = loop {
+        public_host(&url)?;
+        let r = no_redirects.get(&url).header("User-Agent", UA).call().map_err(|e| format!("fetch failed: {e}"))?;
+        let to = r.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string);
+        match to.filter(|_| r.status().is_redirection()) {
+            Some(to) if hops < 5 => {
+                hops += 1;
+                url = join_url(&url, &to);
+            }
+            Some(_) => return Err("fetch failed: too many redirects".into()),
+            None => break r,
+        }
+    };
+    let url = url.as_str();
     let status = resp.status().as_u16();
     let ctype = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     if !(ctype.is_empty() || ctype.contains("text") || ctype.contains("html") || ctype.contains("json") || ctype.contains("xml")) {

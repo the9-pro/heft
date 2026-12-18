@@ -1,6 +1,7 @@
 //! Where the assistant keeps its files, and what the chat remembers between
 //! runs (`assistant.json`): model, reasoning level, the conversation to
-//! reopen, hidden conversations, the last four characters of the key.
+//! reopen, hidden conversations, the last four characters of the key, what
+//! the assistant works through (agent or API key) and the API provider.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -39,7 +40,13 @@ pub struct Prefs {
     pub details: bool,
     pub last_session: Option<String>,
     pub hidden: Vec<String>,
+    /// Last four characters of the DeepSeek key (other providers: `key_hints`).
     pub key_hint: String,
+    pub key_hints: std::collections::BTreeMap<String, String>,
+    pub backend: crate::Backend,
+    pub claude_model: Option<String>,
+    pub codex_model: Option<String>,
+    pub api: crate::ApiConf,
 }
 
 fn path() -> PathBuf {

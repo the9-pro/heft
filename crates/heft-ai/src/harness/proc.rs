@@ -1,0 +1,147 @@
+//! Child processes of the harness backends: no console window on Windows, and the whole tree of a turn
+//! (the agent, its MCP servers, its helpers) killed together on Stop or when Heft closes: a job object
+//! on Windows, a process group on macOS.
+
+use std::io::Read;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// A command for an agent's executable, without a console window.
+pub fn command(exe: &Path) -> Command {
+    let mut c = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    // Started from inside an agent's own session (development), the agent would think it is nested.
+    c.env_remove("CLAUDECODE");
+    // A GUI app on macOS gets a short PATH: an npm-installed agent (`#!/usr/bin/env node`) needs node,
+    // so the agent's own folder and the usual install folders go first.
+    let mut dirs: Vec<std::path::PathBuf> = exe.parent().map(Path::to_path_buf).into_iter().collect();
+    dirs.extend(super::detect::common_dirs());
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    if let Ok(path) = std::env::join_paths(dirs) {
+        c.env("PATH", path);
+    }
+    c
+}
+
+/// Process groups of running turns, killed when Heft exits (macOS: nothing like a job object does it).
+#[cfg(unix)]
+static GROUPS: parking_lot::Mutex<Vec<i32>> = parking_lot::Mutex::new(Vec::new());
+
+#[cfg(unix)]
+extern "C" fn kill_groups() {
+    if let Some(g) = GROUPS.try_lock() {
+        for p in g.iter() {
+            unsafe { libc::kill(-p, libc::SIGKILL) };
+        }
+    }
+}
+
+/// Run to the end (killed after `timeout`): exit success and stdout. None when it could not start.
+pub fn output(mut cmd: Command, timeout: Duration) -> Option<(bool, String)> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let t0 = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) if t0.elapsed() < timeout => std::thread::sleep(Duration::from_millis(40)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    Some((ok, reader.join().unwrap_or_default()))
+}
+
+/// Kills a started process with everything it started. On Windows dropping it does the same (the job
+/// closes), so nothing outlives the turn or Heft.
+pub struct Tree {
+    #[cfg(windows)]
+    job: isize,
+    #[cfg(unix)]
+    pgid: i32,
+}
+
+impl Tree {
+    /// Put `child` (just spawned with `command`) under a tree handle.
+    pub fn adopt(child: &Child) -> Tree {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::JobObjects::*;
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if !job.is_null() {
+                    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _, std::mem::size_of_val(&info) as u32);
+                    AssignProcessToJobObject(job, child.as_raw_handle() as _);
+                }
+                Tree { job: job as isize }
+            }
+        }
+        #[cfg(unix)]
+        {
+            static HOOK: std::sync::Once = std::sync::Once::new();
+            HOOK.call_once(|| unsafe {
+                libc::atexit(kill_groups);
+            });
+            let pgid = child.id() as i32;
+            GROUPS.lock().push(pgid);
+            Tree { pgid }
+        }
+    }
+
+    /// The agent exited: its group is no longer Heft's to kill (the id may be reused).
+    pub fn done(&self) {
+        #[cfg(unix)]
+        GROUPS.lock().retain(|p| *p != self.pgid);
+    }
+
+    pub fn kill(&self) {
+        #[cfg(windows)]
+        unsafe {
+            if self.job != 0 {
+                windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job as _, 1);
+            }
+        }
+        #[cfg(unix)]
+        unsafe {
+            if self.pgid > 0 {
+                libc::kill(-self.pgid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            if self.job != 0 {
+                windows_sys::Win32::Foundation::CloseHandle(self.job as _);
+            }
+        }
+        // Unix: no kill here. Once the group is gone its id may be reused by someone else's group; Stop
+        // kills while the turn still runs, and Heft exiting kills the groups still listed (`kill_groups`).
+    }
+}

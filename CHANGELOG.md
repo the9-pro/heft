@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- The assistant works without an API key when Claude Code or Codex is installed and signed in: Heft runs it in the background and gives it Heft's own tools and web search only (no shell, no file access, nothing is deleted). Sonnet is the default model for Claude Code, Codex uses its own default; any other model can be picked or typed in.
+- API keys of other providers: OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible address, next to DeepSeek. Each provider keeps its own key.
+- "Automatic" picks what is there: a saved key first, otherwise the first signed-in agent.
+- The page reader no longer opens local and private network addresses.
+- Install with one command on macOS and Windows; see the README.
+
 ## 0.1.1
 
 - macOS: the app no longer opens as "damaged". Files added to the bundle after it was sealed broke its signature in 0.1.0; the bundle is now sealed last.

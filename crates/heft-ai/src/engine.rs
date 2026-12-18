@@ -3,10 +3,13 @@
 //! thread owns it. Every `AiHub` call is a `Cmd` on the driver's channel;
 //! turn events arrive on the same channel from small forwarder threads, so
 //! the driver is a single-threaded state machine and the UI never waits.
+//! Turns through a coding agent (Claude Code, Codex) go through the same
+//! driver: `harness::drive` starts them and feeds their events in here.
 
 use crate::hub::Inner;
 use crate::prefs::{self, Prefs};
 use crate::transcript::{self, Reducer};
+use crate::backend::{self, ApiConf, Backend, Harness, Via};
 use crate::{ChatEntry, EngineState, ErrorKind, ItemKind, KeyCheck, KeyState, ModelInfo, Queued};
 use dsh_qjs::{AppServer, Config, Engine, Handle, ReadyInfo, SessionOptions, Timed, TurnOutcome};
 use serde_json::{Value, json};
@@ -21,7 +24,7 @@ pub const ENGINE_VERSION: &str = include_str!("../../../vendor/dsh-engine/ENGINE
 /// The engine boots this long after the hub starts (or at the first command), off the window's way.
 const BOOT_DELAY: Duration = Duration::from_millis(1200);
 /// The credential the official DeepSeek route reads (dsh-base sets `apiKeyEnv: DSH_NATIVE_API_KEY` for llm-deepseek);
-/// a key stored under any other name leaves that route without models.
+/// a key stored under any other name leaves that route without models. (`backend::PROVIDERS` lists it for DeepSeek.)
 const KEY_REF: &str = "DSH_NATIVE_API_KEY";
 const PRESET: &str = "heft";
 const DEFAULT_MODEL: &str = "deepseek-flash";
@@ -44,6 +47,9 @@ pub enum Cmd {
     SetDetails(bool),
     SetKey(String),
     ClearKey,
+    SetBackend(Backend),
+    SetAgentModel(Via, String),
+    SetApi(ApiConf),
 }
 
 pub enum Msg {
@@ -54,17 +60,30 @@ pub enum Msg {
     /// Re-read the conversation list (titles arrive after the turn ends).
     RefreshChats,
     KeyChecked(KeyCheck),
+    /// The agents found on this computer.
+    Detected(Vec<Harness>),
+    /// A line of a running agent's output (turn seq, what it means, ms since the start).
+    Agent(u64, crate::harness::Out, u64),
 }
 
 pub fn start(inner: &Arc<Inner>) {
     let (tx, rx) = mpsc::channel();
     *inner.driver.lock() = Some(tx.clone());
     inner.run.lock().live = true;
-    let prefs = Prefs::load();
+    let mut prefs = Prefs::load();
+    // HEFT_AI_VIA=auto|claude|codex|key: the backend for this run (development, examples), not saved.
+    if let Some(b) = std::env::var("HEFT_AI_VIA").ok().and_then(|v| Backend::parse(&v)) {
+        prefs.backend = b;
+    }
     inner.chat_edit(|c| {
         c.model = if prefs.model.is_empty() { DEFAULT_MODEL.into() } else { prefs.model.clone() };
         c.effort = prefs.effort.clone();
         c.details = prefs.details;
+        c.backend = prefs.backend;
+        c.claude_model = prefs.claude_model.clone();
+        c.codex_model = prefs.codex_model.clone();
+        c.api = prefs.api.clone();
+        c.detecting = true;
     });
     inner.refresh_status();
     let weak = Arc::downgrade(inner);
@@ -77,37 +96,52 @@ pub fn start(inner: &Arc<Inner>) {
         .expect("spawn assistant driver");
 }
 
-struct Running {
-    seq: u64,
-    session: String,
-    started: Instant,
-    stop_requested: bool,
-    red: Reducer,
+pub(crate) struct Running {
+    pub seq: u64,
+    /// Engine session; for an agent, its session once it said (empty before).
+    pub session: String,
+    pub started: Instant,
+    pub stop_requested: bool,
+    pub red: Reducer,
+    /// Set when an agent runs the turn.
+    pub agent: Option<crate::harness::drive::AgentTurn>,
 }
 
-struct Driver {
-    inner: Arc<Inner>,
-    tx: Sender<Msg>,
+pub(crate) struct Driver {
+    pub inner: Arc<Inner>,
+    pub tx: Sender<Msg>,
     rx: Receiver<Msg>,
     engine: Option<Engine>,
     handle: Arc<OnceLock<Handle>>,
     ready: bool,
+    /// The agents were looked for (Auto waits for it).
+    pub detected: bool,
     pending: Vec<Cmd>,
-    turn: Option<Running>,
-    seq: u64,
-    item_id: u64,
+    pub turn: Option<Running>,
+    pub seq: u64,
+    pub item_id: u64,
     queue_id: u64,
-    turn_no: u64,
-    prefs: Prefs,
-    last_prompt: Option<String>,
+    pub turn_no: u64,
+    pub prefs: Prefs,
+    pub last_prompt: Option<String>,
+    /// The tool bridge agents reach Heft through (started at the first agent turn).
+    pub bridge: Option<crate::harness::Bridge>,
 }
 
 impl Driver {
     fn new(inner: Arc<Inner>, tx: Sender<Msg>, rx: Receiver<Msg>, prefs: Prefs) -> Driver {
-        Driver { inner, tx, rx, engine: None, handle: Arc::default(), ready: false, pending: Vec::new(), turn: None, seq: 0, item_id: 0, queue_id: 0, turn_no: 0, prefs, last_prompt: None }
+        Driver {
+            inner, tx, rx, engine: None, handle: Arc::default(), ready: false, detected: false, pending: Vec::new(), turn: None, seq: 0, item_id: 0, queue_id: 0, turn_no: 0, prefs,
+            last_prompt: None, bridge: None,
+        }
     }
 
     fn run(mut self) {
+        // Look for Claude Code and Codex off this thread: a few short commands.
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Detected(crate::harness::detect::detect()));
+        });
         // Boot a moment after start, or right away when the first command comes.
         match self.rx.recv_timeout(BOOT_DELAY) {
             Ok(m) => {
@@ -125,7 +159,7 @@ impl Driver {
     fn handle(&mut self, m: Msg) {
         match m {
             Msg::Ready(r) => self.on_ready(r),
-            Msg::Cmd(c) if !self.ready && needs_engine(&c) => {
+            Msg::Cmd(c) if !self.can_go() && needs_engine(&c) => {
                 // Shown at once, sent when the engine is up.
                 if let Cmd::Ask(text) = &c {
                     self.show_user(text);
@@ -136,6 +170,19 @@ impl Driver {
             Msg::Event(seq, ev) => self.on_event(seq, ev),
             Msg::Done(seq, out) => self.on_done(seq, out),
             Msg::RefreshChats => self.refresh_chats(),
+            Msg::Detected(found) => {
+                for h in &found {
+                    eprintln!("heft-ai: found {} {} at {} (signed in: {:?})", h.via.label(), h.version, h.exe.display(), h.signed_in);
+                }
+                self.detected = true;
+                self.inner.chat_edit(|c| {
+                    c.harnesses = found;
+                    c.detecting = false;
+                });
+                self.refresh_via();
+                self.flush_pending();
+            }
+            Msg::Agent(seq, out, at) => self.on_agent(seq, out, at),
             Msg::KeyChecked(r) => {
                 // The question that waited for the key goes out unless DeepSeek refused the key.
                 let go = r != KeyCheck::Rejected && matches!(self.inner.chat.read().items.last().map(|i| &i.kind), Some(ItemKind::Error { kind: ErrorKind::NoKey, .. }));
@@ -177,16 +224,25 @@ impl Driver {
     }
 
     fn on_ready(&mut self, r: Result<ReadyInfo, String>) {
+        self.ready = true;
         if let Err(e) = r {
+            // The agents still work: questions go on, a key cannot be stored.
             eprintln!("heft-ai: engine failed to start: {e}");
-            self.inner.chat_edit(|c| c.engine = EngineState::Failed(first_line(&e)));
-            self.inner.refresh_status();
+            self.inner.chat_edit(|c| {
+                c.engine = EngineState::Failed(first_line(&e));
+                c.key = KeyState::Missing;
+            });
+            self.refresh_via();
+            self.flush_pending();
             return;
         }
-        self.ready = true;
         // Development: the key from the environment is stored like one typed in the settings.
         if let Some(k) = env_key() {
             let _ = self.engine().rpc("credentials/set", json!({ "ref": KEY_REF, "value": k })).wait();
+        }
+        let api = self.inner.chat.read().api.clone();
+        if let Err(e) = crate::api::apply(&self.engine().handle(), &api) {
+            eprintln!("heft-ai: API route not set: {}", first_line(&e));
         }
         self.refresh_key();
         self.load_models();
@@ -199,7 +255,25 @@ impl Driver {
             }
         }
         self.inner.chat_edit(|c| c.engine = EngineState::Ready);
-        self.inner.refresh_status();
+        self.refresh_via();
+        self.flush_pending();
+    }
+
+    /// Questions can go: the engine is up, and the agent search is done unless it cannot matter (the key
+    /// is chosen, or Auto with a key: the key wins anyway).
+    fn can_go(&self) -> bool {
+        if !self.ready {
+            return false;
+        }
+        let c = self.inner.chat.read();
+        self.detected || c.backend == Backend::Key || (c.backend == Backend::Auto && matches!(c.key, KeyState::Present { .. }))
+    }
+
+    /// Commands that waited for the engine and the agent search, once both are done.
+    fn flush_pending(&mut self) {
+        if !self.can_go() {
+            return;
+        }
         for c in std::mem::take(&mut self.pending) {
             match c {
                 // Already shown when it was queued.
@@ -213,15 +287,36 @@ impl Driver {
         self.engine.as_ref().expect("engine booted")
     }
 
+    /// The selected provider's credential reference.
+    fn key_ref(&self) -> &'static str {
+        self.inner.chat.read().api.provider.info().key_ref
+    }
+
     fn refresh_key(&mut self) {
+        let r = self.key_ref();
         let configured = self
             .engine()
-            .rpc("credentials/describe", json!({ "refs": [KEY_REF] }))
+            .rpc("credentials/describe", json!({ "refs": [r] }))
             .wait()
-            .map(|v| v[KEY_REF]["configured"].as_bool() == Some(true))
+            .map(|v| v[r]["configured"].as_bool() == Some(true))
             .unwrap_or(false);
-        let hint = env_key().map(|k| last4(&k)).filter(|h| !h.is_empty()).unwrap_or_else(|| self.prefs.key_hint.clone());
+        let hint = if r == KEY_REF {
+            env_key().map(|k| last4(&k)).filter(|h| !h.is_empty()).unwrap_or_else(|| self.prefs.key_hint.clone())
+        } else {
+            self.prefs.key_hints.get(r).cloned().unwrap_or_default()
+        };
         self.inner.chat_edit(|c| c.key = if configured { KeyState::Present { hint } } else { KeyState::Missing });
+        self.refresh_via();
+    }
+
+    /// What the next turn runs through, from the open conversation, the choice, the key and the agents.
+    pub fn refresh_via(&mut self) {
+        self.inner.chat_edit(|c| {
+            c.via = match (c.session.is_some(), c.chat_via) {
+                (true, Some(v)) => Some(v),
+                _ => backend::resolve(c.backend, matches!(c.key, KeyState::Present { .. }), &c.harnesses),
+            };
+        });
         self.inner.refresh_status();
     }
 
@@ -254,11 +349,15 @@ impl Driver {
         Ok(models)
     }
 
+    /// The selected provider's models (the engine's catalog lists every route's).
     fn load_models(&mut self) {
-        let Ok(models) = Self::model_catalog(self.engine()) else { return };
+        let Ok(mut models) = Self::model_catalog(self.engine()) else { return };
+        let api = self.inner.chat.read().api.clone();
+        let route = crate::api::route(&api);
+        models.retain(|m| m.provider == route);
         self.inner.chat_edit(|c| {
             if !models.iter().any(|m| m.id == c.model) {
-                if let Some(m) = models.first() {
+                if let Some(m) = models.iter().find(|m| route != crate::api::DEEPSEEK_ROUTE || m.id == DEFAULT_MODEL).or(models.first()) {
                     c.model = m.id.clone();
                 }
             }
@@ -269,7 +368,7 @@ impl Driver {
     fn model_choice(&self) -> Value {
         let c = self.inner.chat.read();
         let m = c.models.iter().find(|m| m.id == c.model);
-        let mut v = json!({ "provider": m.map_or("deepseek-official", |m| m.provider.as_str()), "model": c.model });
+        let mut v = json!({ "provider": m.map_or(crate::api::route(&c.api), |m| m.provider.as_str()), "model": c.model });
         if !c.effort.is_empty() && m.is_some_and(|m| m.efforts.contains(&c.effort)) {
             v["reasoningEffort"] = json!(c.effort);
         }
@@ -316,6 +415,8 @@ impl Driver {
                         c.epoch += 1;
                         c.items.clear();
                         c.session = None;
+                        c.chat_via = None;
+                        c.agent_model = None;
                         c.title = None;
                         c.context = 0.;
                         c.queue.clear();
@@ -323,6 +424,7 @@ impl Driver {
                     });
                     self.prefs.last_session = None;
                     self.prefs.save();
+                    self.refresh_via();
                 }
             }
             Cmd::Open(id) => {
@@ -332,7 +434,11 @@ impl Driver {
             }
             Cmd::Rename(id, title) => {
                 let title = title.trim().to_string();
-                if !title.is_empty() && self.engine().rpc("session/rename", json!({ "request": { "sessionId": id, "title": title } })).wait().is_ok() {
+                let agent = crate::harness::chats::via(&id).is_some();
+                if agent && !title.is_empty() {
+                    crate::harness::chats::rename(&id, &title);
+                }
+                if !title.is_empty() && (agent || self.engine().rpc("session/rename", json!({ "request": { "sessionId": id, "title": title } })).wait().is_ok()) {
                     self.inner.chat_edit(|c| {
                         if c.session.as_deref() == Some(id.as_str()) {
                             c.title = Some(title.clone());
@@ -378,16 +484,17 @@ impl Driver {
                 if k.is_empty() {
                     return;
                 }
-                match self.engine().rpc("credentials/set", json!({ "ref": KEY_REF, "value": k })).wait() {
+                let r = self.key_ref();
+                match self.engine().rpc("credentials/set", json!({ "ref": r, "value": k })).wait() {
                     Ok(_) => {
-                        self.prefs.key_hint = last4(&k);
-                        self.prefs.save();
+                        self.set_hint(r, last4(&k));
                         self.load_models();
                         self.inner.run.lock().error = None;
                         self.inner.chat_edit(|c| c.key_check = KeyCheck::Checking);
                         let tx = self.tx.clone();
+                        let api = self.inner.chat.read().api.clone();
                         std::thread::spawn(move || {
-                            let _ = tx.send(Msg::KeyChecked(check_key(&k)));
+                            let _ = tx.send(Msg::KeyChecked(crate::api::check(&api, &k)));
                         });
                     }
                     Err(e) => eprintln!("heft-ai: storing the key failed: {}", first_line(&e)),
@@ -395,19 +502,94 @@ impl Driver {
                 self.refresh_key();
             }
             Cmd::ClearKey => {
-                let _ = self.engine().rpc("credentials/unset", json!({ "ref": KEY_REF })).wait();
-                self.prefs.key_hint.clear();
+                let r = self.key_ref();
+                let _ = self.engine().rpc("credentials/unset", json!({ "ref": r })).wait();
+                self.set_hint(r, String::new());
                 self.inner.chat_edit(|c| c.key_check = KeyCheck::None);
-                self.prefs.save();
                 self.refresh_key();
                 self.load_models();
             }
+            Cmd::SetBackend(b) => {
+                self.prefs.backend = b;
+                self.prefs.save();
+                self.inner.chat_edit(|c| c.backend = b);
+                self.restart_chat_if_moved();
+                // A question that waited for a key goes out through the agent now chosen.
+                let waiting = matches!(self.inner.chat.read().items.last().map(|i| &i.kind), Some(ItemKind::Error { kind: ErrorKind::NoKey, .. }));
+                if waiting && matches!(self.inner.chat.read().via, Some(Via::Claude | Via::Codex)) {
+                    self.inner.chat_edit(|c| {
+                        c.items.pop();
+                    });
+                    if let Some(p) = self.last_prompt.clone().filter(|_| self.turn.is_none()) {
+                        self.start_turn(p, true);
+                    }
+                }
+            }
+            Cmd::SetAgentModel(via, m) => {
+                match via {
+                    Via::Claude => self.prefs.claude_model = Some(m.clone()),
+                    Via::Codex => self.prefs.codex_model = Some(m.clone()),
+                    Via::Engine => return,
+                }
+                self.prefs.save();
+                self.inner.chat_edit(|c| match via {
+                    Via::Claude => c.claude_model = Some(m),
+                    _ => c.codex_model = Some(m),
+                });
+            }
+            Cmd::SetApi(api) => {
+                let provider_changed = api.provider != self.inner.chat.read().api.provider;
+                self.prefs.api = api.clone();
+                self.prefs.save();
+                self.inner.chat_edit(|c| {
+                    c.api = api.clone();
+                    c.key_check = KeyCheck::None;
+                });
+                if let Err(e) = crate::api::apply(&self.engine().handle(), &api) {
+                    eprintln!("heft-ai: API route not set: {}", first_line(&e));
+                }
+                self.refresh_key();
+                self.load_models();
+                if provider_changed || api.provider != backend::ApiProvider::DeepSeek {
+                    // The new route's model for the open conversation too.
+                    self.select_model();
+                }
+                self.restart_chat_if_moved();
+            }
+        }
+    }
+
+    fn set_hint(&mut self, key_ref: &str, hint: String) {
+        if key_ref == KEY_REF {
+            self.prefs.key_hint = hint;
+        } else if hint.is_empty() {
+            self.prefs.key_hints.remove(key_ref);
+        } else {
+            self.prefs.key_hints.insert(key_ref.to_string(), hint);
+        }
+        self.prefs.save();
+    }
+
+    /// After the backend changed: a conversation held through something else starts over.
+    fn restart_chat_if_moved(&mut self) {
+        let (open, chat_via) = {
+            let c = self.inner.chat.read();
+            (c.session.is_some(), c.chat_via)
+        };
+        self.inner.chat_edit(|c| c.chat_via = None);
+        let now = self.inner.chat.read().clone();
+        let next = backend::resolve(now.backend, matches!(now.key, KeyState::Present { .. }), &now.harnesses);
+        if open && chat_via.is_some() && next.is_some() && next != chat_via && self.turn.is_none() {
+            self.command(Cmd::NewChat);
+        } else {
+            self.inner.chat_edit(|c| c.chat_via = chat_via);
+            self.refresh_via();
         }
     }
 
     fn select_model(&mut self) {
         let Some(sid) = self.inner.chat.read().session.clone() else { return };
-        if !self.ready {
+        if !self.ready || self.inner.chat.read().chat_via != Some(Via::Engine) {
             return;
         }
         let mut req = self.model_choice();
@@ -439,10 +621,15 @@ impl Driver {
         self.start_turn(text, true);
     }
 
-    fn start_turn(&mut self, prompt: String, shown: bool) {
+    pub fn start_turn(&mut self, prompt: String, shown: bool) {
         self.last_prompt = Some(prompt.clone());
         if !shown {
             self.show_user(&prompt);
+        }
+        let via = self.inner.chat.read().via;
+        if let Some(v @ (Via::Claude | Via::Codex)) = via {
+            self.agent_turn(v, prompt);
+            return;
         }
         if self.inner.chat.read().key == KeyState::Missing {
             self.item_id += 1;
@@ -457,7 +644,10 @@ impl Driver {
             Some(s) => s,
             None => match self.engine().create_session(SessionOptions { preset: Some(PRESET.into()), cwd: None, model: Some(self.model_choice()) }).wait() {
                 Ok(s) => {
-                    self.inner.chat_edit(|c| c.session = Some(s.clone()));
+                    self.inner.chat_edit(|c| {
+                        c.session = Some(s.clone());
+                        c.chat_via = Some(Via::Engine);
+                    });
                     self.prefs.last_session = Some(s.clone());
                     self.prefs.save();
                     s
@@ -486,7 +676,12 @@ impl Driver {
                 let _ = tx.send(Msg::Done(seq, turn.done.wait()));
             })
             .ok();
-        self.turn = Some(Running { seq, session, started: Instant::now(), stop_requested: false, red });
+        self.turn = Some(Running { seq, session, started: Instant::now(), stop_requested: false, red, agent: None });
+        self.mark_working();
+    }
+
+    /// The run state and the chat say a turn runs.
+    pub fn mark_working(&mut self) {
         {
             let mut r = self.inner.run.lock();
             r.working = true;
@@ -500,7 +695,7 @@ impl Driver {
     }
 
     /// A turn that could not even start.
-    fn fail_now(&mut self, e: &str) {
+    pub fn fail_now(&mut self, e: &str) {
         let text = first_line(e);
         self.item_id += 1;
         let (id, turn) = (self.item_id, self.turn_no);
@@ -515,6 +710,11 @@ impl Driver {
         t.stop_requested = true;
         let sid = t.session.clone();
         self.inner.chat_edit(|c| c.queue_held = !c.queue.is_empty());
+        if let Some(a) = &t.agent {
+            // The agent with everything it started; its output ends and the turn closes as stopped.
+            a.tree.kill();
+            return;
+        }
         // Cancel off this thread: the reply comes after the engine unwinds the step.
         let h = self.engine().handle();
         std::thread::spawn(move || {
@@ -529,6 +729,11 @@ impl Driver {
             self.ask(q.text, true);
             return;
         };
+        if t.agent.is_some() {
+            // An agent run headless takes no message mid-turn: it stays first in the queue.
+            self.inner.chat_edit(|c| c.queue.insert(0, q));
+            return;
+        }
         let sent = crate::lang::mark(&q.text);
         t.red.echoes.push(sent.clone());
         let (turn, sid) = (t.red.turn, t.session.clone());
@@ -552,8 +757,11 @@ impl Driver {
 
     // ---- turn events
 
-    fn on_event(&mut self, seq: u64, ev: Timed) {
+    pub fn on_event(&mut self, seq: u64, ev: Timed) {
         let Some(t) = self.turn.as_mut().filter(|t| t.seq == seq) else { return };
+        if let Some(a) = &mut t.agent {
+            a.events.push(ev.event.clone());
+        }
         if matches!(ev.event, dsh_qjs::Event::TurnEnd { .. }) {
             // Handled with the outcome (on_done), which also knows about Stop.
             return;
@@ -582,7 +790,7 @@ impl Driver {
         }
     }
 
-    fn on_done(&mut self, seq: u64, out: Result<TurnOutcome, String>) {
+    pub fn on_done(&mut self, seq: u64, out: Result<TurnOutcome, String>) {
         if self.turn.as_ref().is_none_or(|t| t.seq != seq) {
             return;
         }
@@ -599,6 +807,9 @@ impl Driver {
             c.working = false;
         });
         self.item_id = id;
+        if let Some(a) = t.agent.take() {
+            self.agent_done(a, if stopped { "cancelled" } else { &reason }, if stopped { None } else { error.as_deref() });
+        }
         let why = error.as_deref().map(|e| format!(": {e}")).unwrap_or_default();
         eprintln!("heft-ai: turn {} after {:.1} s ({} tool calls){}{why}", reason, t.started.elapsed().as_secs_f64(), t.red.tool_calls, if stopped { ", stopped" } else { "" });
         {
@@ -621,11 +832,12 @@ impl Driver {
 
     // ---- conversations
 
-    fn refresh_chats(&mut self) {
+    pub fn refresh_chats(&mut self) {
         if !self.ready {
             return;
         }
-        let Ok(list) = self.engine().list_sessions().wait() else { return };
+        // Engine conversations (none when the engine is down) and the agents' ones.
+        let list = self.engine().list_sessions().wait().unwrap_or_default();
         let budget = self.budget();
         let current = self.inner.chat.read().session.clone();
         // The open chat's figure from the token meter, the number compaction decides by. Not while a turn
@@ -633,8 +845,10 @@ impl Driver {
         let context = list.iter().find(|s| Some(&s.id) == current.as_ref()).and_then(|s| s.context_tokens).filter(|_| self.turn.is_none());
         let mut chats: Vec<ChatEntry> = list
             .into_iter()
+            // Without a model-made title the engine takes the first words, which are Heft's language note.
+            .map(|s| ChatEntry { id: s.id, title: s.title.filter(|t| !t.starts_with("(Heft:")), updated: s.updated_at.as_ref().and_then(time_ms), via: Via::Engine })
+            .chain(crate::harness::chats::list())
             .filter(|s| !self.prefs.hidden.contains(&s.id))
-            .map(|s| ChatEntry { id: s.id, title: s.title, updated: s.updated_at.as_ref().and_then(time_ms) })
             .collect();
         chats.sort_by(|a, b| b.updated.unwrap_or(0.).total_cmp(&a.updated.unwrap_or(0.)));
         self.inner.chat_edit(|c| {
@@ -652,7 +866,12 @@ impl Driver {
 
     fn open(&mut self, id: &str) {
         self.inner.chat_edit(|c| c.loading = true);
-        let events = self.engine().history(id).wait();
+        let agent = crate::harness::chats::load(id);
+        let chat_via = agent.as_ref().map_or(Via::Engine, |a| a.0);
+        let events = match agent {
+            Some((_, ev)) => Ok(ev),
+            None => self.engine().history(id).wait(),
+        };
         let budget = self.budget();
         match events {
             Ok(events) => {
@@ -666,6 +885,8 @@ impl Driver {
                     c.items = fresh.items;
                     c.context = fresh.context;
                     c.session = Some(id.to_string());
+                    c.chat_via = Some(chat_via);
+                    c.agent_model = None;
                     c.title = title;
                     c.loading = false;
                     c.queue.clear();
@@ -673,6 +894,7 @@ impl Driver {
                 });
                 self.prefs.last_session = Some(id.to_string());
                 self.prefs.save();
+                self.refresh_via();
                 self.select_model();
                 // The meter's figure, which also knows about compactions since the last request.
                 self.refresh_chats();
@@ -689,29 +911,9 @@ fn needs_engine(c: &Cmd) -> bool {
     !matches!(c, Cmd::SetDetails(_) | Cmd::Unqueue(_))
 }
 
-fn first_line(e: &str) -> String {
+pub(crate) fn first_line(e: &str) -> String {
     let l = e.lines().find(|l| !l.trim().is_empty()).unwrap_or(e).trim();
     l.chars().take(300).collect()
-}
-
-/// Ask DeepSeek for the account balance: proves the key and shows what is left on it.
-fn check_key(key: &str) -> KeyCheck {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(10))).http_status_as_error(false).build().into();
-    let Ok(mut resp) = agent.get("https://api.deepseek.com/user/balance").header("Authorization", &format!("Bearer {key}")).call() else {
-        return KeyCheck::Offline;
-    };
-    match resp.status().as_u16() {
-        200 => {
-            let v: serde_json::Value = resp.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let b = &v["balance_infos"][0];
-            KeyCheck::Ok(match (b["total_balance"].as_str(), b["currency"].as_str()) {
-                (Some(n), Some(c)) => format!("{n} {c}"),
-                _ => String::new(),
-            })
-        }
-        401 | 403 => KeyCheck::Rejected,
-        _ => KeyCheck::Offline,
-    }
 }
 
 fn env_key() -> Option<String> {
@@ -729,22 +931,13 @@ fn time_ms(v: &Value) -> Option<f64> {
 
 // ---- tools
 
-/// `look` pictures by the number in their file name: in memory for this run, on disk for restored chats.
-static LOOKS: parking_lot::Mutex<Vec<(u64, Arc<Vec<u8>>)>> = parking_lot::Mutex::new(Vec::new());
-
 fn look_image(result: &str) -> Option<Arc<Vec<u8>>> {
-    let at = result.find("look-")? + 5;
-    let n: u64 = result[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;
-    if let Some((_, png)) = LOOKS.lock().iter().find(|(i, _)| *i == n) {
-        return Some(png.clone());
-    }
-    std::fs::read(prefs::looks_dir().join(format!("look-{n}.png"))).ok().map(Arc::new)
+    crate::looks::image(result)
 }
 
 /// Heft's tools as engine app tools. Read-only ones run in parallel within a step; the ones that
 /// change Heft's findings (flag, unflag, highlight, summary, tip, status, clear) stay in order.
 fn app_tools(inner: &Arc<Inner>, handle: &Arc<OnceLock<Handle>>) -> Vec<Arc<dsh_qjs::AppTool>> {
-    const WRITES: &[&str] = &["flag", "unflag", "highlight", "summary", "tip", "status", "clear"];
     let mut out = Vec::new();
     for t in crate::tools::schemas().as_array().into_iter().flatten() {
         let name = t["name"].as_str().unwrap_or("").to_string();
@@ -752,7 +945,7 @@ fn app_tools(inner: &Arc<Inner>, handle: &Arc<OnceLock<Handle>>) -> Vec<Arc<dsh_
         let weak = Arc::downgrade(inner);
         let handle = handle.clone();
         let n = name.clone();
-        out.push(dsh_qjs::tool(&name, &desc, t["inputSchema"].clone(), !WRITES.contains(&name.as_str()), move |args| {
+        out.push(dsh_qjs::tool(&name, &desc, t["inputSchema"].clone(), !crate::tools::WRITES.contains(&name.as_str()), move |args| {
             let inner = weak.upgrade().ok_or("Heft is closing")?;
             // HEFT_AI_TRACE_TOOLS: start and end of every tool call, to see which ran together.
             let trace = std::env::var_os("HEFT_AI_TRACE_TOOLS").is_some();
@@ -781,18 +974,10 @@ fn trace_clock() -> u128 {
 
 /// The picture goes into the VFS for read_image and to disk for the chat.
 fn save_look(h: &Handle, png: Vec<u8>, text: String) -> Result<String, String> {
-    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    let n = base * 10 + N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 10;
+    let file_png = png.clone();
+    let n = crate::looks::store(png);
     let file = format!("workspace/heft/look-{n}.png");
-    h.write_file(&file, png.clone()).wait()?;
-    let dir = prefs::looks_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(dir.join(format!("look-{n}.png")), &png);
-    let mut looks = LOOKS.lock();
-    looks.push((n, Arc::new(png)));
-    let excess = looks.len().saturating_sub(12);
-    looks.drain(..excess);
+    h.write_file(&file, file_png).wait()?;
     Ok(format!("{text}\nThe picture is saved as /dsh/{file}. To see it call read_image with file_path \"/dsh/{file}\"."))
 }
 

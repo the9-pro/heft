@@ -14,10 +14,15 @@
 //! Nothing here blocks the caller: commands go to a driver thread, the UI
 //! polls `generation()` / `chat_generation()` and re-reads snapshots.
 //!
+//! Turns run through the engine with an API key, or through a coding agent
+//! already installed and signed in (Claude Code, Codex) that Heft drives
+//! headless and lends its tools to (`backend`, `harness`).
+//!
 //! Implementation: `hub` (shared state), `engine` (boot and the driver
 //! thread), `transcript` (engine events to chat items), `prefs` (what the
 //! chat remembers between runs), `tools` (what the model can call), `kinds`
-//! (what folders look like), `overlay` (skill and preset shipped to the engine).
+//! (what folders look like), `overlay` (skill and preset shipped to the engine),
+//! `api` (keys of other providers), `harness` (the agents), `looks` (pictures).
 
 use heft_core::Tree;
 use parking_lot::RwLock;
@@ -25,10 +30,14 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod api;
+mod backend;
 mod engine;
+mod harness;
 mod hub;
 mod kinds;
 mod lang;
+mod looks;
 pub mod mcp;
 mod overlay;
 mod prefs;
@@ -36,6 +45,7 @@ mod saved;
 mod tools;
 mod transcript;
 
+pub use backend::{ApiConf, ApiProvider, Backend, Harness, PROVIDERS, ProviderInfo, Via};
 use engine::Cmd;
 use hub::Inner;
 pub use prefs::data_dir;
@@ -227,6 +237,8 @@ pub struct ChatEntry {
     pub title: Option<String>,
     /// Milliseconds since the epoch, when known.
     pub updated: Option<f64>,
+    /// What the conversation runs through (continuing it uses the same).
+    pub via: Via,
 }
 
 #[derive(Clone, Debug)]
@@ -302,6 +314,49 @@ pub struct ChatState {
     pub key_check: KeyCheck,
     /// Show tool arguments and results expanded (owner setting).
     pub details: bool,
+    /// What the person chose to run the assistant through.
+    pub backend: Backend,
+    /// What the next turn runs through: the open conversation's, else what `backend` resolves to.
+    /// None: nothing can run (no key, no signed-in agent).
+    pub via: Option<Via>,
+    /// The open conversation's (None for a new one).
+    pub chat_via: Option<Via>,
+    /// Agents found on this computer (empty until `detecting` ends).
+    pub harnesses: Vec<Harness>,
+    pub detecting: bool,
+    /// Model chosen per agent ("" = the agent's default). None = the recommended one.
+    pub claude_model: Option<String>,
+    pub codex_model: Option<String>,
+    /// The model the running agent reported (shown in the header).
+    pub agent_model: Option<String>,
+    /// Where the API key goes and what it runs.
+    pub api: ApiConf,
+}
+
+impl ChatState {
+    /// Nothing can run a turn until the person adds a key (or signs in to an agent).
+    pub fn needs_key(&self) -> bool {
+        match self.via {
+            None => self.key == KeyState::Missing && !self.detecting,
+            Some(Via::Engine) => self.key == KeyState::Missing,
+            Some(_) => false,
+        }
+    }
+
+    /// The agent `v`, if found.
+    pub fn harness(&self, v: Via) -> Option<&Harness> {
+        self.harnesses.iter().find(|h| h.via == v)
+    }
+
+    /// The model an agent runs with: the person's choice, else the recommended one.
+    pub fn agent_model_for(&self, v: Via) -> String {
+        let chosen = match v {
+            Via::Claude => &self.claude_model,
+            Via::Codex => &self.codex_model,
+            Via::Engine => return self.model.clone(),
+        };
+        chosen.clone().unwrap_or_else(|| self.harness(v).map(Harness::default_model).unwrap_or_else(|| if v == Via::Claude { "sonnet".into() } else { String::new() }))
+    }
 }
 
 /// The treemap picture `look` gives the model: numbered blocks and the legend that explains them.
@@ -440,7 +495,22 @@ impl AiHub {
         self.inner.send(Cmd::SetDetails(on));
     }
 
-    /// Store the DeepSeek key (sealed for this OS user by the engine) and use it from now on.
+    /// What the assistant works through (Auto, an agent, or the API key).
+    pub fn set_backend(&self, b: Backend) {
+        self.inner.send(Cmd::SetBackend(b));
+    }
+
+    /// The model of an agent ("" = the agent's own default).
+    pub fn set_agent_model(&self, via: Via, model: &str) {
+        self.inner.send(Cmd::SetAgentModel(via, model.trim().to_string()));
+    }
+
+    /// Provider, base URL and model of the API key route.
+    pub fn set_api(&self, api: ApiConf) {
+        self.inner.send(Cmd::SetApi(api));
+    }
+
+    /// Store the key of the selected provider (sealed for this OS user by the engine) and use it from now on.
     pub fn set_key(&self, key: &str) {
         self.inner.send(Cmd::SetKey(key.trim().to_string()));
     }

@@ -3,7 +3,7 @@
 
 use crate::engine::{Cmd, Msg};
 use crate::tools::common::{resolve, sort_by_size, sum_allocated};
-use crate::{AiState, AiStatus, ChatState, EngineState, Host, KeyState, Phase, Suggestion};
+use crate::{AiState, AiStatus, ChatState, EngineState, Host, Phase, Suggestion, Via};
 use heft_core::Tree;
 use parking_lot::{Mutex, RwLock};
 use std::path::PathBuf;
@@ -203,17 +203,19 @@ fn compute_status(r: &Run, c: &ChatState) -> AiStatus {
         };
         return AiStatus { phase: Phase::Working, text, steps: r.steps };
     }
+    // An agent does not need the engine.
+    let agent = matches!(c.via, Some(Via::Claude | Via::Codex));
     match &c.engine {
-        EngineState::Idle | EngineState::Starting => {
+        EngineState::Idle | EngineState::Starting if !agent || c.detecting => {
             return AiStatus { phase: Phase::Starting, text: heft_i18n::t("ai-status-starting").into(), steps: 0 };
         }
-        EngineState::Failed(e) => return AiStatus { phase: Phase::Error, text: e.clone(), steps: 0 },
-        EngineState::Ready => {}
+        EngineState::Failed(e) if !agent => return AiStatus { phase: Phase::Error, text: e.clone(), steps: 0 },
+        _ => {}
     }
     if let Some(e) = &r.error {
         return AiStatus { phase: Phase::Error, text: e.clone(), steps: r.steps };
     }
-    if c.key == KeyState::Missing {
+    if c.needs_key() {
         return AiStatus { phase: Phase::Starting, text: heft_i18n::t("ai-status-nokey").into(), steps: 0 };
     }
     AiStatus { phase: Phase::Idle, text: String::new(), steps: r.steps }

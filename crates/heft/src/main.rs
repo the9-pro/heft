@@ -4,6 +4,7 @@ mod actions;
 mod ai;
 mod ai_card;
 mod ai_chat;
+mod ai_chat_backend;
 mod ai_chat_rows;
 mod ai_chat_sheets;
 mod ai_confirm;

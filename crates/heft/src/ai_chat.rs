@@ -44,6 +44,10 @@ pub struct ChatUi {
     pub texts: HashMap<u64, (Entity<TextViewState>, usize)>,
     pub composer: Entity<TextareaState>,
     pub key_input: Entity<InputState>,
+    /// Settings: another agent model, the API address and model.
+    pub agent_model_input: Entity<InputState>,
+    pub api_base_input: Entity<InputState>,
+    pub api_model_input: Entity<InputState>,
     pub rename: Option<(String, Entity<InputState>)>,
     pub sheet: Sheet,
     /// Expanded action lines (first item id), finished blocks, error details.
@@ -62,7 +66,10 @@ impl ChatUi {
         let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(t("chat-placeholder")));
         let key_input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("sk-…"));
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        let subs = vec![
+        let agent_model_input = cx.new(|cx| InputState::new(window, cx).placeholder("claude-opus-5-5 / gpt-6.3-astra"));
+        let api_base_input = cx.new(|cx| InputState::new(window, cx).placeholder("http://localhost:11434/v1"));
+        let api_model_input = cx.new(|cx| InputState::new(window, cx).placeholder("model-id"));
+        let mut subs = vec![
             cx.subscribe_in(&composer, window, |this: &mut HeftApp, _, ev: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = ev {
                     this.chat_send(window, cx);
@@ -74,6 +81,13 @@ impl ChatUi {
                 }
             }),
         ];
+        for (input, which) in [(&agent_model_input, 0u8), (&api_base_input, 1), (&api_model_input, 1)] {
+            subs.push(cx.subscribe_in(input, window, move |this: &mut HeftApp, _, ev: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    if which == 0 { this.chat_save_agent_model(window, cx) } else { this.chat_save_api(window, cx) }
+                }
+            }));
+        }
         let ui = ChatUi {
             snap: Arc::default(),
             seen: 0,
@@ -84,6 +98,9 @@ impl ChatUi {
             texts: HashMap::new(),
             composer,
             key_input,
+            agent_model_input,
+            api_base_input,
+            api_model_input,
             rename: None,
             sheet: Sheet::None,
             open_lines: HashSet::new(),
@@ -131,6 +148,9 @@ impl HeftApp {
             || old.engine != snap.engine || old.title != snap.title || old.chats.len() != snap.chats.len() || old.model != snap.model
             || old.effort != snap.effort || old.details != snap.details || old.loading != snap.loading || old.models.len() != snap.models.len()
             || (old.context >= 0.7) != (snap.context >= 0.7)
+            || old.backend != snap.backend || old.via != snap.via || old.chat_via != snap.chat_via || old.agent_model != snap.agent_model
+            || old.harnesses != snap.harnesses || old.detecting != snap.detecting || old.api != snap.api
+            || old.claude_model != snap.claude_model || old.codex_model != snap.codex_model
         {
             touch |= P_AI;
         }
@@ -253,7 +273,9 @@ impl HeftApp {
         let snap = self.ai.cu.snap.clone();
         let hover = p.hover;
         let title = snap.title.clone().unwrap_or_else(|| t(if snap.session.is_some() { "chat-untitled" } else { "chat-new" }).to_string());
-        let ring = snap.context >= 0.7;
+        // The meter is the engine's: an agent keeps its own context.
+        let ring = snap.context >= 0.7 && snap.via == Some(heft_ai::Via::Engine);
+        let via = crate::ai_chat_backend::via_line(&snap);
         let icon_btn = |id: &'static str, icon: Ico, tip: String| {
             div()
                 .id(id)
@@ -288,7 +310,12 @@ impl HeftApp {
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).line_height(px(16.)).child(title))
+                            .when_some(via, |d, v| d.child(div().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.)).text_color(p.text3).child(v))),
+                    )
                     .child(Icon::new(if self.ai.cu.sheet == Sheet::Chats { Ico::ChevronUp } else { Ico::ChevronDown }).size_3p5().flex_none().text_color(p.text3))
                     .on_click(cx.listener(|this, _, _, cx| this.chat_sheet(Sheet::Chats, cx))),
             )
@@ -423,7 +450,8 @@ impl HeftApp {
                     .border_color(p.border)
                     .text_size(px(12.5))
                     .child(div().flex_1().min_w_0().line_clamp(3).child(q.text.clone()))
-                    .when(snap.working, |d| {
+                    // Only the engine takes a message mid-turn; an agent gets it after.
+                    .when(snap.working && snap.via == Some(heft_ai::Via::Engine), |d| {
                         d.child(
                             h_flex()
                                 .id(("q-now", id as usize))
