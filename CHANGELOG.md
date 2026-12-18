@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- macOS: the app no longer opens as "damaged". Files added to the bundle after it was sealed broke its signature in 0.1.0; the bundle is now sealed last.
+- The assistant finds its DeepSeek key again (enter the key once more after updating).
+
 ## 0.1.0
 
 First public release of The9Pro Heft, a native disk space analyzer for Windows and macOS.

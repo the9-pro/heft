@@ -179,6 +179,10 @@ jobs:
         run: |
           sh tools/bundle-macos.sh build target/${{ matrix.target }}/release/heft
           cp LICENSE THIRD_PARTY.md prepare/THIRD_PARTY_LICENSES.html build/Heft.app/Contents/Resources/
+          # The files above were added after bundle-macos.sh sealed the bundle: seal it again, or macOS
+          # calls the app damaged.
+          codesign --force --deep --sign - build/Heft.app
+          codesign --verify --deep --strict --verbose=2 build/Heft.app
       - name: Developer ID signature
         if: env.APPLE_CERTIFICATE_P12 != ''
         env:
