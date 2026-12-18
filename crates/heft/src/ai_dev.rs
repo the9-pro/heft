@@ -14,7 +14,8 @@
 //! Screenshots (tools\shots-lang.ps1): `shot:<name>` prints `[shot] <name>` and waits until
 //! `$HEFT_SHOT_DIR\<name>.png` exists (15 s at most); `confirm` (the removal dialog for the safe
 //! findings), `close-dialog`, `about-close`, `home` (start screen), `lang:<code>` (switch language now),
-//! `search:<text>` / `type:<text>` (put text in the search box / the chat box, as if typed).
+//! `search:<text>` / `type:<text>` / `model-search:<text>` (put text in the search box / the chat box /
+//! the agent model field of the settings, as if typed).
 
 use crate::ai_chat::Sheet;
 use crate::app::{HeftApp, P_AI, P_ROOT};
@@ -98,16 +99,19 @@ impl HeftApp {
                             cx.background_executor().timer(Duration::from_millis(100)).await;
                         }
                     }
-                    "close-dialog" | "lang" | "search" | "type" => {
+                    "close-dialog" | "lang" | "search" | "type" | "model-search" => {
                         let _ = cx.update(|cx| {
                             let Some(win) = cx.windows().into_iter().next() else { return };
                             let _ = win.update(cx, |_, window, cx| {
                                 if cmd == "lang" {
                                     let _ = this.update(cx, |a, cx| a.set_language(&arg, window, cx));
-                                } else if cmd == "search" || cmd == "type" {
+                                } else if cmd == "search" || cmd == "type" || cmd == "model-search" {
                                     let _ = this.update(cx, |a, cx| {
                                         if cmd == "search" {
                                             a.filter.update(cx, |s, cx| s.set_value(arg.clone(), window, cx));
+                                        } else if cmd == "model-search" {
+                                            a.ai.cu.agent_model_input.update(cx, |s, cx| s.set_value(arg.clone(), window, cx));
+                                            a.touch(crate::app::P_AI, cx);
                                         } else {
                                             a.ai.cu.composer.update(cx, |s, cx| s.set_value(arg.clone(), window, cx));
                                         }

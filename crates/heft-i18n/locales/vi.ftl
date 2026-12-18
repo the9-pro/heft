@@ -551,3 +551,7 @@ settings-api-key-get = Lấy khóa { $provider }
 err-nokey-agents = Hoặc cài Claude Code hoặc Codex và đăng nhập: trợ lý sẽ dùng nó mà không cần khóa.
 settings-via-unsupported = không được hỗ trợ
 agent-unsupported = Bản cài đặt { $agent } này không được hỗ trợ: Heft không thể giới hạn nó. Hãy cập nhật hoặc chọn tùy chọn khác trong cài đặt trợ lý.
+settings-models-refresh = Làm mới danh sách
+settings-models-refreshing = đang làm mới danh sách…
+settings-models-more = Thêm mô hình: { $n }. Tìm bên dưới (Enter để chọn)
+settings-model-use = Dùng “{ $name }”

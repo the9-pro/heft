@@ -83,3 +83,23 @@ pub fn check(conf: &ApiConf, key: &str) -> KeyCheck {
         _ => KeyCheck::Offline,
     }
 }
+
+/// The provider's model ids for suggestions in the model field (after a key worked). Empty for DeepSeek
+/// (its route has its own list) or when the list could not be read.
+pub fn models(conf: &ApiConf, key: &str) -> Vec<String> {
+    let a = agent();
+    let resp = match conf.provider {
+        ApiProvider::DeepSeek => return Vec::new(),
+        ApiProvider::Anthropic => a.get(&format!("{}/v1/models?limit=1000", conf.base().trim_end_matches("/v1"))).header("x-api-key", key).header("anthropic-version", "2023-06-01").call(),
+        _ => a.get(&format!("{}/models", conf.base())).header("Authorization", &format!("Bearer {key}")).call(),
+    };
+    let Ok(mut resp) = resp else { return Vec::new() };
+    if resp.status().as_u16() != 200 {
+        return Vec::new();
+    }
+    let v: Value = resp.body_mut().with_config().limit(16 << 20).read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut ids: Vec<String> = v["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}

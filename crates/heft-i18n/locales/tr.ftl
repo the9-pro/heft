@@ -578,3 +578,7 @@ settings-api-key-get = { $provider } anahtarı al
 err-nokey-agents = Ya da Claude Code veya Codex'i kurup oturum açın: asistan anahtarsız onu kullanır.
 settings-via-unsupported = desteklenmiyor
 agent-unsupported = Bu { $agent } kurulumu desteklenmiyor: Heft onu kısıtlayamıyor. Güncelleyin veya asistan ayarlarından başka bir seçenek seçin.
+settings-models-refresh = Listeyi yenile
+settings-models-refreshing = liste yenileniyor…
+settings-models-more = Diğer modeller: { $n }. Aşağıda arayın (seçmek için Enter)
+settings-model-use = “{ $name }” kullan

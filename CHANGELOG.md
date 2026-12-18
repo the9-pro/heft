@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- The model list in the assistant settings comes from the agent itself (Claude Code or Codex), is refreshed when the agent is updated or on request, and the model field suggests matches as you type.
+- With an API key, the model field suggests the provider's own models.
+
 ## 0.1.2
 
 - The assistant works without an API key when Claude Code or Codex is installed and signed in: Heft runs it in the background and gives it Heft's own tools and web search only (no shell, no file access, nothing is deleted). Sonnet is the default model for Claude Code, Codex uses its own default; any other model can be picked or typed in.

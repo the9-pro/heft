@@ -579,3 +579,7 @@ settings-api-key-get = Get a { $provider } key
 err-nokey-agents = Or install Claude Code or Codex and sign in: the assistant will use it without a key.
 settings-via-unsupported = not supported
 agent-unsupported = This { $agent } installation is not supported: Heft cannot lock it down. Update it or choose another option in the assistant settings.
+settings-models-refresh = Refresh the list
+settings-models-refreshing = updating the list…
+settings-models-more = More models: { $n }. Find one below (Enter to choose)
+settings-model-use = Use “{ $name }”

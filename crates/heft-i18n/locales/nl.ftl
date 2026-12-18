@@ -578,3 +578,7 @@ settings-api-key-get = Haal een { $provider }-sleutel op
 err-nokey-agents = Of installeer Claude Code of Codex en log in: de assistent gebruikt die zonder sleutel.
 settings-via-unsupported = niet ondersteund
 agent-unsupported = Deze { $agent }-installatie wordt niet ondersteund: Heft kan haar niet afschermen. Werk haar bij of kies een andere optie in de assistentinstellingen.
+settings-models-refresh = Lijst vernieuwen
+settings-models-refreshing = lijst wordt vernieuwd…
+settings-models-more = Meer modellen: { $n }. Zoek hieronder (Enter om te kiezen)
+settings-model-use = “{ $name }” gebruiken

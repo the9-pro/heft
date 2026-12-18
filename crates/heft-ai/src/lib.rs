@@ -45,7 +45,7 @@ mod saved;
 mod tools;
 mod transcript;
 
-pub use backend::{ApiConf, ApiProvider, Backend, Harness, PROVIDERS, ProviderInfo, Via};
+pub use backend::{AgentModel, ApiConf, ApiProvider, Backend, Harness, PROVIDERS, ProviderInfo, Via};
 use engine::Cmd;
 use hub::Inner;
 pub use prefs::data_dir;
@@ -324,6 +324,10 @@ pub struct ChatState {
     /// Agents found on this computer (empty until `detecting` ends).
     pub harnesses: Vec<Harness>,
     pub detecting: bool,
+    /// Agents whose model list is being asked for.
+    pub refreshing: Vec<Via>,
+    /// The API provider's model ids (suggestions for the model field; empty until a key worked).
+    pub api_models: Vec<String>,
     /// Model chosen per agent ("" = the agent's default). None = the recommended one.
     pub claude_model: Option<String>,
     pub codex_model: Option<String>,
@@ -503,6 +507,11 @@ impl AiHub {
     /// The model of an agent ("" = the agent's own default).
     pub fn set_agent_model(&self, via: Via, model: &str) {
         self.inner.send(Cmd::SetAgentModel(via, model.trim().to_string()));
+    }
+
+    /// Ask the agent for its model list again ("refresh list").
+    pub fn refresh_models(&self, via: Via) {
+        self.inner.send(Cmd::RefreshModels(via));
     }
 
     /// Provider, base URL and model of the API key route.

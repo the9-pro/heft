@@ -50,6 +50,7 @@ pub enum Cmd {
     SetBackend(Backend),
     SetAgentModel(Via, String),
     SetApi(ApiConf),
+    RefreshModels(Via),
 }
 
 pub enum Msg {
@@ -64,6 +65,10 @@ pub enum Msg {
     Detected(Vec<Harness>),
     /// A line of a running agent's output (turn seq, what it means, ms since the start).
     Agent(u64, crate::harness::Out, u64),
+    /// An agent's own model list (None: it could not tell), for its version.
+    AgentModels(Via, String, Option<Vec<crate::AgentModel>>),
+    /// An API provider's model ids.
+    ApiModels(backend::ApiProvider, Vec<String>),
 }
 
 pub fn start(inner: &Arc<Inner>) {
@@ -83,6 +88,7 @@ pub fn start(inner: &Arc<Inner>) {
         c.claude_model = prefs.claude_model.clone();
         c.codex_model = prefs.codex_model.clone();
         c.api = prefs.api.clone();
+        c.api_models = crate::harness::models::api_cached(provider_key(prefs.api.provider));
         c.detecting = true;
     });
     inner.refresh_status();
@@ -175,14 +181,42 @@ impl Driver {
                     eprintln!("heft-ai: found {} {} at {} (signed in: {:?})", h.via.label(), h.version, h.exe.display(), h.signed_in);
                 }
                 self.detected = true;
+                // Lists not kept for this version are asked for in the background; the fallback shows meanwhile.
+                let stale: Vec<Via> = found.iter().filter(|h| h.supported && !h.models_fresh).map(|h| h.via).collect();
                 self.inner.chat_edit(|c| {
                     c.harnesses = found;
                     c.detecting = false;
                 });
+                for v in stale {
+                    self.ask_models(v);
+                }
                 self.refresh_via();
                 self.flush_pending();
             }
             Msg::Agent(seq, out, at) => self.on_agent(seq, out, at),
+            Msg::AgentModels(via, version, list) => {
+                eprintln!("heft-ai: {} model list: {}", via.label(), list.as_ref().map_or("not available".to_string(), |l| format!("{} models", l.len())));
+                if let Some(l) = &list {
+                    crate::harness::models::save(via, &version, l);
+                }
+                self.inner.chat_edit(|c| {
+                    c.refreshing.retain(|v| *v != via);
+                    if let (Some(l), Some(h)) = (list, c.harnesses.iter_mut().find(|h| h.via == via && h.version == version)) {
+                        h.models = l;
+                        h.models_fresh = true;
+                    }
+                });
+            }
+            Msg::ApiModels(p, ids) => {
+                if !ids.is_empty() {
+                    crate::harness::models::api_save(provider_key(p), &ids);
+                    self.inner.chat_edit(|c| {
+                        if c.api.provider == p {
+                            c.api_models = ids;
+                        }
+                    });
+                }
+            }
             Msg::KeyChecked(r) => {
                 // The question that waited for the key goes out unless DeepSeek refused the key.
                 let go = r != KeyCheck::Rejected && matches!(self.inner.chat.read().items.last().map(|i| &i.kind), Some(ItemKind::Error { kind: ErrorKind::NoKey, .. }));
@@ -494,7 +528,13 @@ impl Driver {
                         let tx = self.tx.clone();
                         let api = self.inner.chat.read().api.clone();
                         std::thread::spawn(move || {
-                            let _ = tx.send(Msg::KeyChecked(crate::api::check(&api, &k)));
+                            let r = crate::api::check(&api, &k);
+                            let ok = matches!(r, KeyCheck::Ok(_));
+                            let _ = tx.send(Msg::KeyChecked(r));
+                            // A working key: the provider's model list for the model field.
+                            if ok {
+                                let _ = tx.send(Msg::ApiModels(api.provider, crate::api::models(&api, &k)));
+                            }
                         });
                     }
                     Err(e) => eprintln!("heft-ai: storing the key failed: {}", first_line(&e)),
@@ -537,13 +577,16 @@ impl Driver {
                     _ => c.codex_model = Some(m),
                 });
             }
+            Cmd::RefreshModels(via) => self.ask_models(via),
             Cmd::SetApi(api) => {
                 let provider_changed = api.provider != self.inner.chat.read().api.provider;
                 self.prefs.api = api.clone();
                 self.prefs.save();
+                let cached = crate::harness::models::api_cached(provider_key(api.provider));
                 self.inner.chat_edit(|c| {
                     c.api = api.clone();
                     c.key_check = KeyCheck::None;
+                    c.api_models = cached;
                 });
                 if let Err(e) = crate::api::apply(&self.engine().handle(), &api) {
                     eprintln!("heft-ai: API route not set: {}", first_line(&e));
@@ -557,6 +600,20 @@ impl Driver {
                 self.restart_chat_if_moved();
             }
         }
+    }
+
+    /// Ask an agent for its models on a thread (`Msg::AgentModels` brings them).
+    fn ask_models(&mut self, via: Via) {
+        let Some(h) = self.inner.chat.read().harness(via).cloned() else { return };
+        if self.inner.chat.read().refreshing.contains(&via) {
+            return;
+        }
+        self.inner.chat_edit(|c| c.refreshing.push(via));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let list = crate::harness::models::fetch(&h);
+            let _ = tx.send(Msg::AgentModels(via, h.version.clone(), list));
+        });
     }
 
     fn set_hint(&mut self, key_ref: &str, hint: String) {
@@ -908,7 +965,12 @@ impl Driver {
 }
 
 fn needs_engine(c: &Cmd) -> bool {
-    !matches!(c, Cmd::SetDetails(_) | Cmd::Unqueue(_))
+    !matches!(c, Cmd::SetDetails(_) | Cmd::Unqueue(_) | Cmd::RefreshModels(_))
+}
+
+/// An API provider's name in the model cache.
+fn provider_key(p: backend::ApiProvider) -> &'static str {
+    p.info().key_ref
 }
 
 pub(crate) fn first_line(e: &str) -> String {

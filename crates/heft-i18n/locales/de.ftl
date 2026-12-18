@@ -578,3 +578,7 @@ settings-api-key-get = { $provider }-Schlüssel holen
 err-nokey-agents = Oder installieren Sie Claude Code oder Codex und melden Sie sich an: Der Assistent nutzt es ohne Schlüssel.
 settings-via-unsupported = nicht unterstützt
 agent-unsupported = Diese { $agent }-Installation wird nicht unterstützt: Heft kann sie nicht absichern. Aktualisieren Sie sie oder wählen Sie in den Assistent-Einstellungen eine andere Option.
+settings-models-refresh = Liste aktualisieren
+settings-models-refreshing = Liste wird aktualisiert…
+settings-models-more = Weitere Modelle: { $n }. Unten suchen (Enter zum Auswählen)
+settings-model-use = „{ $name }“ verwenden

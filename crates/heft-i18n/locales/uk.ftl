@@ -587,3 +587,7 @@ settings-api-key-get = Отримати ключ { $provider }
 err-nokey-agents = Або встановіть Claude Code чи Codex і увійдіть: помічник працюватиме через нього без ключа.
 settings-via-unsupported = не підтримується
 agent-unsupported = Ця установка { $agent } не підтримується: Heft не може її обмежити. Оновіть її або виберіть інший варіант у налаштуваннях помічника.
+settings-models-refresh = Оновити список
+settings-models-refreshing = оновлюємо список…
+settings-models-more = Ще моделей: { $n }. Знайдіть нижче (Enter, щоб вибрати)
+settings-model-use = Використати «{ $name }»

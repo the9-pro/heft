@@ -587,3 +587,7 @@ settings-api-key-get = קבלת מפתח { $provider }
 err-nokey-agents = או התקינו את Claude Code או Codex והתחברו: העוזר ישתמש בו בלי מפתח.
 settings-via-unsupported = לא נתמך
 agent-unsupported = ההתקנה הזו של { $agent } אינה נתמכת: Heft לא יכול להגביל אותה. עדכנו אותה או בחרו אפשרות אחרת בהגדרות העוזר.
+settings-models-refresh = רענון הרשימה
+settings-models-refreshing = מרעננים את הרשימה…
+settings-models-more = מודלים נוספים: { $n }. חפשו למטה (Enter לבחירה)
+settings-model-use = להשתמש ב־„{ $name }”

@@ -551,3 +551,7 @@ settings-api-key-get = Dapatkan kunci { $provider }
 err-nokey-agents = Atau pasang Claude Code atau Codex lalu masuk: asisten akan memakainya tanpa kunci.
 settings-via-unsupported = tidak didukung
 agent-unsupported = Instalasi { $agent } ini tidak didukung: Heft tidak dapat membatasinya. Perbarui atau pilih opsi lain di pengaturan asisten.
+settings-models-refresh = Muat ulang daftar
+settings-models-refreshing = memperbarui daftar…
+settings-models-more = Model lain: { $n }. Cari di bawah (Enter untuk memilih)
+settings-model-use = Gunakan “{ $name }”

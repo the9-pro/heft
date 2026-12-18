@@ -578,3 +578,7 @@ settings-api-key-get = { $provider } کی کلید حاصل کریں
 err-nokey-agents = یا Claude Code یا Codex انسٹال کر کے سائن اِن کریں: معاون اسے بغیر کلید کے استعمال کرے گا۔
 settings-via-unsupported = معاون نہیں
 agent-unsupported = یہ { $agent } انسٹالیشن معاون نہیں: Heft اسے محدود نہیں کر سکتا۔ اسے اپ ڈیٹ کریں یا معاون کی ترتیبات میں کوئی اور اختیار چنیں۔
+settings-models-refresh = فہرست تازہ کریں
+settings-models-refreshing = فہرست تازہ ہو رہی ہے…
+settings-models-more = مزید ماڈل: { $n }۔ نیچے تلاش کریں (چننے کے لیے Enter)
+settings-model-use = “{ $name }” استعمال کریں

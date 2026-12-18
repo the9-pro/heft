@@ -57,6 +57,8 @@ pub struct ChatUi {
     /// A conversation just hidden, offered back.
     pub undo_hide: Option<String>,
     pub images: HashMap<usize, Arc<Image>>,
+    /// Placeholders of the agent and API model fields as last set.
+    pub placeholders: [String; 2],
     /// The composer's placeholder is for (working, language generation).
     placeholder_for: (bool, u64),
 }
@@ -81,11 +83,21 @@ impl ChatUi {
                 }
             }),
         ];
-        for (input, which) in [(&agent_model_input, 0u8), (&api_base_input, 1), (&api_model_input, 1)] {
-            subs.push(cx.subscribe_in(input, window, move |this: &mut HeftApp, _, ev: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    if which == 0 { this.chat_save_agent_model(window, cx) } else { this.chat_save_api(window, cx) }
-                }
+        for (input, which) in [(&agent_model_input, 0u8), (&api_base_input, 1), (&api_model_input, 2)] {
+            subs.push(cx.subscribe_in(input, window, move |this: &mut HeftApp, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { .. } => match which {
+                    0 => {
+                        let v = crate::ai_chat_backend::agent_shown(&this.ai.cu.snap);
+                        if let Some(v) = v {
+                            this.chat_pick_model(crate::ai_chat_backend::Pick::Agent(v), None, window, cx)
+                        }
+                    }
+                    1 => this.chat_save_api(window, cx),
+                    _ => this.chat_pick_model(crate::ai_chat_backend::Pick::Api, None, window, cx),
+                },
+                // Suggestions follow what is typed.
+                InputEvent::Change if which != 1 => this.touch(P_AI, cx),
+                _ => {}
             }));
         }
         let ui = ChatUi {
@@ -108,6 +120,7 @@ impl ChatUi {
             open_errors: HashSet::new(),
             undo_hide: None,
             images: HashMap::new(),
+            placeholders: Default::default(),
             placeholder_for: (false, heft_i18n::generation()),
         };
         (ui, subs)
@@ -151,6 +164,7 @@ impl HeftApp {
             || old.backend != snap.backend || old.via != snap.via || old.chat_via != snap.chat_via || old.agent_model != snap.agent_model
             || old.harnesses != snap.harnesses || old.detecting != snap.detecting || old.api != snap.api
             || old.claude_model != snap.claude_model || old.codex_model != snap.codex_model
+            || old.refreshing != snap.refreshing || old.api_models.len() != snap.api_models.len()
         {
             touch |= P_AI;
         }

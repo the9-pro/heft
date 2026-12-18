@@ -64,6 +64,14 @@ pub(super) fn common_dirs() -> Vec<PathBuf> {
     v
 }
 
+/// The agent's own list kept for this version, else the fallback (the driver then asks the agent).
+fn models_for(via: Via, version: &str) -> (Vec<crate::backend::AgentModel>, bool) {
+    match super::models::cached(via, version) {
+        Some(m) => (m, true),
+        None => (super::models::fallback(via), false),
+    }
+}
+
 fn version(exe: &Path) -> Option<String> {
     let mut c = proc::command(exe);
     c.arg("--version");
@@ -86,10 +94,9 @@ fn claude() -> Option<Harness> {
         c.args(["auth", "status"]);
         proc::output(c, CHECK).and_then(|(_, out)| serde_json::from_str::<Value>(out.trim()).ok()).and_then(|v| v["loggedIn"].as_bool())
     };
-    // Aliases follow the newest model of each family; Sonnet is the recommended one.
-    let models = [("sonnet", "Sonnet"), ("opus", "Opus"), ("fable", "Fable"), ("haiku", "Haiku")].map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
+    let (models, models_fresh) = models_for(Via::Claude, &version);
     // claude.cmd (npm on Windows) is fine: every argument is one line, the prompt and config go in files and stdin.
-    Some(Harness { via: Via::Claude, exe, version, signed_in, models, features: Vec::new(), supported: true })
+    Some(Harness { via: Via::Claude, exe, version, signed_in, models, models_fresh, features: Vec::new(), supported: true })
 }
 
 /// The CLI inside the Codex desktop app (Windows: MSIX package; macOS: the app bundle).
@@ -163,18 +170,6 @@ fn codex() -> Option<Harness> {
     if !supported {
         eprintln!("heft-ai: this Codex cannot be locked down (real exe: {}, features: {}), not used", real.is_some(), features.len());
     }
-    // "" = Codex's own default model, then the catalog it shows in its picker.
-    let mut models = vec![(String::new(), String::new())];
-    let mut c = proc::command(&exe);
-    c.args(["debug", "models"]);
-    if let Some((_, out)) = proc::output(c, CHECK) {
-        if let Ok(v) = serde_json::from_str::<Value>(&out) {
-            for m in v["models"].as_array().into_iter().flatten().filter(|m| m["visibility"] == "list") {
-                if let Some(slug) = m["slug"].as_str() {
-                    models.push((slug.to_string(), m["display_name"].as_str().unwrap_or(slug).to_string()));
-                }
-            }
-        }
-    }
-    Some(Harness { via: Via::Codex, exe, version, signed_in, models, features, supported })
+    let (models, models_fresh) = models_for(Via::Codex, &version);
+    Some(Harness { via: Via::Codex, exe, version, signed_in, models, models_fresh, features, supported })
 }

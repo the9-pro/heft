@@ -551,3 +551,7 @@ settings-api-key-get = 获取 { $provider } 密钥
 err-nokey-agents = 或者安装 Claude Code 或 Codex 并登录：助手无需密钥即可使用。
 settings-via-unsupported = 不受支持
 agent-unsupported = 不支持此 { $agent } 安装：Heft 无法对其加以限制。请更新它，或在助手设置中选择其他方式。
+settings-models-refresh = 刷新列表
+settings-models-refreshing = 正在刷新列表…
+settings-models-more = 更多模型：{ $n }。在下方搜索（按 Enter 选择）
+settings-model-use = 使用“{ $name }”

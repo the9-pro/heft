@@ -551,3 +551,7 @@ settings-api-key-get = { $provider } のキーを取得
 err-nokey-agents = または Claude Code か Codex をインストールしてログインしてください。アシスタントがキーなしで使います。
 settings-via-unsupported = 非対応
 agent-unsupported = この { $agent } のインストールには対応していません。Heft が制限をかけられません。更新するか、アシスタント設定で別の方法を選んでください。
+settings-models-refresh = 一覧を更新
+settings-models-refreshing = 一覧を更新中…
+settings-models-more = ほかのモデル: { $n }。下で検索 (Enter で選択)
+settings-model-use = 「{ $name }」を使う

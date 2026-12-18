@@ -115,6 +115,17 @@ impl ApiConf {
     }
 }
 
+/// A model an agent offers, as it names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentModel {
+    /// What goes to `--model` ("" = the agent's own default).
+    pub id: String,
+    /// Human name ("" = use the id).
+    pub label: String,
+    /// Shown in the list (false: only in search, e.g. Codex's hidden ones).
+    pub listed: bool,
+}
+
 /// A coding agent found on this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Harness {
@@ -123,8 +134,11 @@ pub struct Harness {
     pub version: String,
     /// None when the check could not tell.
     pub signed_in: Option<bool>,
-    /// Models to offer: (id, label). The first is the recommended one; "" = the agent's own default.
-    pub models: Vec<(String, String)>,
+    /// Models to offer, the recommended one first: the agent's own list (cached per version), or a
+    /// fallback until it came.
+    pub models: Vec<AgentModel>,
+    /// `models` is the agent's own list for this version (not the fallback, not an older version's).
+    pub models_fresh: bool,
     /// Codex: feature names this version knows (only these are passed to --disable).
     pub features: Vec<String>,
     /// Heft can lock this installation down (Codex: its shell can be switched off and the real
@@ -139,7 +153,7 @@ impl Harness {
 
     /// The model to use when the person chose none.
     pub fn default_model(&self) -> String {
-        self.models.first().map(|m| m.0.clone()).unwrap_or_default()
+        self.models.first().map(|m| m.id.clone()).unwrap_or_default()
     }
 }
 

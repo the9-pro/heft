@@ -578,3 +578,7 @@ settings-api-key-get = دریافت کلید { $provider }
 err-nokey-agents = یا Claude Code یا Codex را نصب کنید و وارد شوید: دستیار بدون کلید از آن استفاده می‌کند.
 settings-via-unsupported = پشتیبانی نمی‌شود
 agent-unsupported = این نصب { $agent } پشتیبانی نمی‌شود: Heft نمی‌تواند آن را محدود کند. آن را به‌روز کنید یا در تنظیمات دستیار گزینهٔ دیگری انتخاب کنید.
+settings-models-refresh = تازه‌سازی فهرست
+settings-models-refreshing = در حال تازه‌سازی فهرست…
+settings-models-more = مدل‌های دیگر: { $n }. پایین جست‌وجو کنید (Enter برای انتخاب)
+settings-model-use = استفاده از «{ $name }»

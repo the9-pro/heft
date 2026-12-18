@@ -10,7 +10,53 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use heft_ai::{ApiConf, ApiProvider, Backend, ChatState, PROVIDERS, Via};
+use heft_ai::{AgentModel, ApiConf, ApiProvider, Backend, ChatState, PROVIDERS, Via};
+
+/// Models listed as choices; the rest are found by typing.
+const SHOWN: usize = 6;
+/// Suggestions under the model field.
+const SUGGEST: usize = 6;
+
+/// Which model field.
+#[derive(Copy, Clone)]
+pub enum Pick {
+    Agent(Via),
+    Api,
+}
+
+impl Pick {
+    fn n(self) -> usize {
+        match self {
+            Pick::Agent(_) => 0,
+            Pick::Api => 1,
+        }
+    }
+}
+
+fn model_name(m: &AgentModel) -> String {
+    if m.id.is_empty() {
+        t("settings-agent-default").to_string()
+    } else if m.label.is_empty() {
+        m.id.clone()
+    } else {
+        m.label.clone()
+    }
+}
+
+/// Items whose id or name contains every word of `q` (case ignored); ids starting with it first.
+fn matches(items: &[(String, String)], q: &str) -> Vec<(String, String)> {
+    let q = q.to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let mut hits: Vec<&(String, String)> = items
+        .iter()
+        .filter(|(id, name)| {
+            let hay = format!("{} {}", id.to_lowercase(), name.to_lowercase());
+            words.iter().all(|w| hay.contains(w))
+        })
+        .collect();
+    hits.sort_by_key(|(id, _)| !id.to_lowercase().starts_with(&q));
+    hits.into_iter().cloned().collect()
+}
 
 /// "Claude Code · claude-sonnet-5-5", "DeepSeek · deepseek-flash"; None while nothing can run.
 pub fn via_line(s: &ChatState) -> Option<String> {
@@ -29,6 +75,16 @@ pub fn via_line(s: &ChatState) -> Option<String> {
 
 fn provider_label(p: ApiProvider) -> String {
     if p == ApiProvider::Custom { t("settings-provider-custom").to_string() } else { p.info().label.to_string() }
+}
+
+/// The agent whose model the settings show (chosen, or what Auto runs through).
+pub fn agent_shown(s: &ChatState) -> Option<Via> {
+    match s.backend {
+        Backend::Claude => Some(Via::Claude),
+        Backend::Codex => Some(Via::Codex),
+        Backend::Auto => s.via.filter(|v| *v != Via::Engine),
+        Backend::Key => None,
+    }
 }
 
 /// The key, provider and engine model settings apply (an agent is not in use or chosen).
@@ -104,37 +160,165 @@ impl HeftApp {
         if s.backend == Backend::Auto {
             el = el.child(div().pt(px(4.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-via-auto-hint")));
         }
-        let agent = match s.backend {
-            Backend::Claude => Some(Via::Claude),
-            Backend::Codex => Some(Via::Codex),
-            Backend::Auto => s.via.filter(|v| *v != Via::Engine),
-            Backend::Key => None,
-        };
-        let Some(v) = agent else { return el };
-        // The agent's model: its list (the first is the recommended one), what the person typed, another one.
-        el = el.child(label("settings-agent-model", p));
+        let Some(v) = agent_shown(s) else { return el };
+        // The agent's model: its own list (recommended first, a few shown), search over all of it, any name.
+        let refreshing = s.refreshing.contains(&v);
+        el = el.child(
+            h_flex()
+                .pt(px(12.))
+                .pb(px(4.))
+                .gap_2()
+                .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(p.text3).child(t("settings-agent-model")))
+                .when(refreshing, |d| d.child(div().text_size(px(11.)).text_color(p.text3).child(t("settings-models-refreshing"))))
+                .when(!refreshing, |d| {
+                    let tip = t("settings-models-refresh");
+                    d.child(
+                        div()
+                            .id("models-refresh")
+                            .p(px(2.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.hover))
+                            .child(Icon::new(Ico::RefreshCw).size_3().text_color(p.text3))
+                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.ai.hub.refresh_models(v);
+                                this.touch(P_AI, cx);
+                            })),
+                    )
+                }),
+        );
         let current = s.agent_model_for(v);
-        let mut models: Vec<(String, String)> = s.harness(v).map(|h| h.models.clone()).unwrap_or_default();
-        if !models.iter().any(|m| m.0 == current) {
-            models.push((current.clone(), current.clone()));
+        let all: Vec<AgentModel> = s.harness(v).map(|h| h.models.clone()).unwrap_or_default();
+        let listed: Vec<&AgentModel> = all.iter().filter(|m| m.listed).collect();
+        let mut shown: Vec<AgentModel> = listed.iter().take(SHOWN).map(|m| (*m).clone()).collect();
+        if !shown.iter().any(|m| m.id == current) {
+            shown.push(all.iter().find(|m| m.id == current).cloned().unwrap_or(AgentModel { id: current.clone(), label: String::new(), listed: true }));
         }
-        for (i, (id, name)) in models.into_iter().enumerate() {
-            let name = if id.is_empty() { t("settings-agent-default").to_string() } else { name };
-            let title = if i == 0 { format!("{name} · {}", t("settings-recommended")) } else { name };
-            let sub = (!id.is_empty() && id != title).then(|| id.clone());
-            el = el.child(radio(("agent-model", i), id == current, title, sub, p).on_click(cx.listener(move |this, _, _, cx| {
+        let recommended = all.first().map(|m| m.id.clone());
+        for (i, m) in shown.iter().enumerate() {
+            let name = model_name(m);
+            let title = if Some(&m.id) == recommended.as_ref() { format!("{name} · {}", t("settings-recommended")) } else { name };
+            let sub = (!m.id.is_empty() && m.id != title).then(|| m.id.clone());
+            let id = m.id.clone();
+            el = el.child(radio(("agent-model", i), m.id == current, title, sub, p).on_click(cx.listener(move |this, _, _, cx| {
                 this.ai.hub.set_agent_model(v, &id);
                 this.touch(P_AI, cx);
             })));
         }
-        el.child(div().pt(px(6.)).pb(px(2.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-agent-other")))
-            .child(
+        let more = listed.len().saturating_sub(SHOWN) + all.iter().filter(|m| !m.listed).count();
+        let label_key = if more > 0 { None } else { Some("settings-agent-other") };
+        el = el.child(div().pt(px(6.)).pb(px(2.)).text_size(px(11.5)).text_color(p.text3).child(match label_key {
+            Some(k) => t(k).to_string(),
+            None => tf("settings-models-more", &[("n", (more as i64).into())]),
+        }));
+        let items: Vec<(String, String)> = all.iter().filter(|m| !m.id.is_empty()).map(|m| (m.id.clone(), m.label.clone())).collect();
+        let others: Vec<&str> = listed.iter().map(|m| m.id.as_str()).filter(|id| !id.is_empty() && !shown.iter().any(|x| x.id == *id)).take(2).collect();
+        let ph = if others.is_empty() { items.iter().take(2).map(|m| m.0.as_str()).collect::<Vec<_>>().join(", ") } else { others.join(", ") };
+        self.set_input_placeholder(0, ph, cx);
+        el = self.render_suggest(el, Pick::Agent(v), &items, p, cx);
+        el.child(div().pt(px(8.)).text_size(px(11.5)).text_color(p.text3).child(tf("settings-agent-note", &[("agent", Arg::Str(v.label()))])))
+    }
+
+    /// The model field with suggestions: what is typed, matched against the list by name and id (a few at
+    /// most), a click or Enter picks; a name not in the list can still be used as typed.
+    fn render_suggest(&mut self, mut el: Stateful<Div>, pick: Pick, items: &[(String, String)], p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+        let input = match pick {
+            Pick::Agent(_) => self.ai.cu.agent_model_input.clone(),
+            Pick::Api => self.ai.cu.api_model_input.clone(),
+        };
+        let q = input.read(cx).value().trim().to_string();
+        el = el.child(
+            h_flex()
+                .gap_2()
+                .child(div().flex_1().child(Input::new(&input).small()))
+                .child(Button::new(("model-save", pick.n())).small().outline().label(t("settings-key-save")).on_click(cx.listener(move |this, _, window, cx| this.chat_pick_model(pick, None, window, cx)))),
+        );
+        if q.is_empty() {
+            return el;
+        }
+        let hits = matches(items, &q);
+        let exact = items.iter().any(|m| m.0 == q);
+        let mut list = v_flex().mt(px(4.)).p(px(3.)).gap(px(1.)).rounded(px(6.)).border_1().border_color(p.border).bg(p.control);
+        let hover = p.hover;
+        for (i, (id, name)) in hits.iter().take(SUGGEST).enumerate() {
+            let id2 = id.clone();
+            list = list.child(
                 h_flex()
+                    .id(("suggest", pick.n() * 100 + i))
+                    .px(px(8.))
+                    .py(px(4.))
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.ai.cu.agent_model_input).small()))
-                    .child(Button::new("agent-model-save").small().outline().label(t("settings-key-save")).on_click(cx.listener(|this, _, window, cx| this.chat_save_agent_model(window, cx)))),
-            )
-            .child(div().pt(px(8.)).text_size(px(11.5)).text_color(p.text3).child(tf("settings-agent-note", &[("agent", Arg::Str(v.label()))])))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(if name.is_empty() { id.clone() } else { name.clone() }))
+                    .when(!name.is_empty() && name != id, |d| d.child(div().flex_none().max_w(px(200.)).truncate().text_size(px(11.)).text_color(p.text3).child(id.clone())))
+                    .on_click(cx.listener(move |this, _, window, cx| this.chat_pick_model(pick, Some(id2.clone()), window, cx))),
+            );
+        }
+        if !exact {
+            let q2 = q.clone();
+            list = list.child(
+                div()
+                    .id(("suggest-typed", pick.n()))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .text_size(px(12.))
+                    .text_color(p.text2)
+                    .child(tf("settings-model-use", &[("name", Arg::Str(&q))]))
+                    .on_click(cx.listener(move |this, _, window, cx| this.chat_pick_model(pick, Some(q2.clone()), window, cx))),
+            );
+        }
+        el.child(list)
+    }
+
+    /// A placeholder made of real names from the list (changed after this frame, with the window).
+    fn set_input_placeholder(&mut self, which: usize, ph: String, cx: &mut Context<Self>) {
+        if self.ai.cu.placeholders[which] == ph {
+            return;
+        }
+        self.ai.cu.placeholders[which] = ph.clone();
+        let input = if which == 0 { self.ai.cu.agent_model_input.clone() } else { self.ai.cu.api_model_input.clone() };
+        if let Some(win) = cx.windows().into_iter().next() {
+            cx.defer(move |cx| {
+                let _ = win.update(cx, |_, window, cx| input.update(cx, |s, cx| s.set_placeholder(ph, window, cx)));
+            });
+        }
+    }
+
+    /// Use a model: the one clicked, or what is typed (Enter / Save): the exact id, else the first match,
+    /// else the text as typed.
+    pub fn chat_pick_model(&mut self, pick: Pick, chosen: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let input = match pick {
+            Pick::Agent(_) => self.ai.cu.agent_model_input.clone(),
+            Pick::Api => self.ai.cu.api_model_input.clone(),
+        };
+        let typed = input.read(cx).value().trim().to_string();
+        let s = self.ai.cu.snap.clone();
+        let items: Vec<(String, String)> = match pick {
+            Pick::Agent(v) => s.harness(v).map(|h| h.models.iter().filter(|m| !m.id.is_empty()).map(|m| (m.id.clone(), m.label.clone())).collect()).unwrap_or_default(),
+            Pick::Api => s.api_models.iter().map(|m| (m.clone(), String::new())).collect(),
+        };
+        let id = match chosen {
+            Some(c) => c,
+            None if typed.is_empty() => return,
+            None if items.iter().any(|m| m.0 == typed) => typed,
+            None => matches(&items, &typed).first().map(|m| m.0.clone()).unwrap_or(typed),
+        };
+        input.update(cx, |s, cx| s.set_value("", window, cx));
+        match pick {
+            Pick::Agent(v) => self.ai.hub.set_agent_model(v, &id),
+            Pick::Api => {
+                let mut api = s.api.clone();
+                api.model = id;
+                self.ai.hub.set_api(api);
+            }
+        }
+        self.touch(P_AI, cx);
     }
 
     /// Where the key goes: provider, and for all but DeepSeek the model (and the address for a custom one).
@@ -180,52 +364,25 @@ impl HeftApp {
                 .child(Input::new(&self.ai.cu.api_base_input).small());
         }
         let model = s.api.model();
-        el.child(div().pt(px(8.)).pb(px(2.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-api-model")))
-            .when(!model.is_empty(), |d| d.child(div().pb(px(2.)).text_size(px(12.)).child(model)))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.ai.cu.api_model_input).small()))
-                    .child(Button::new("api-save").small().outline().label(t("settings-key-save")).on_click(cx.listener(|this, _, window, cx| this.chat_save_api(window, cx)))),
-            )
+        el = el
+            .child(div().pt(px(8.)).pb(px(2.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-api-model")))
+            .when(!model.is_empty(), |d| d.child(div().pb(px(2.)).text_size(px(12.)).child(model)));
+        // The provider's own list (read once a key worked) for suggestions; any id can still be typed.
+        let items: Vec<(String, String)> = s.api_models.iter().map(|m| (m.clone(), String::new())).collect();
+        let ph = if items.is_empty() { "model-id".to_string() } else { items.iter().take(2).map(|m| m.0.as_str()).collect::<Vec<_>>().join(", ") };
+        self.set_input_placeholder(1, ph, cx);
+        self.render_suggest(el, Pick::Api, &items, p, cx)
     }
 
-    pub fn chat_save_agent_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let m = self.ai.cu.agent_model_input.read(cx).value().trim().to_string();
-        let s = self.ai.cu.snap.clone();
-        let v = match s.backend {
-            Backend::Claude => Via::Claude,
-            Backend::Codex => Via::Codex,
-            _ => match s.via {
-                Some(v @ (Via::Claude | Via::Codex)) => v,
-                _ => return,
-            },
-        };
-        if m.is_empty() {
-            return;
-        }
-        self.ai.cu.agent_model_input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.ai.hub.set_agent_model(v, &m);
-        self.touch(P_AI, cx);
-    }
-
-    /// The typed address and model (empty fields keep what is set).
+    /// The typed address of a custom provider.
     pub fn chat_save_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let base = self.ai.cu.api_base_input.read(cx).value().trim().to_string();
-        let model = self.ai.cu.api_model_input.read(cx).value().trim().to_string();
-        if base.is_empty() && model.is_empty() {
+        let mut api = self.ai.cu.snap.api.clone();
+        if base.is_empty() || api.provider != ApiProvider::Custom {
             return;
         }
-        let mut api = self.ai.cu.snap.api.clone();
-        // Only a custom provider has a typed address.
-        if !base.is_empty() && api.provider == ApiProvider::Custom {
-            api.base = base;
-        }
-        if !model.is_empty() {
-            api.model = model;
-        }
+        api.base = base;
         self.ai.cu.api_base_input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.ai.cu.api_model_input.update(cx, |s, cx| s.set_value("", window, cx));
         self.ai.hub.set_api(api);
         self.touch(P_AI, cx);
     }

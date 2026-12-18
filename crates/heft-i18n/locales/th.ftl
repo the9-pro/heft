@@ -551,3 +551,7 @@ settings-api-key-get = รับคีย์ { $provider }
 err-nokey-agents = หรือติดตั้ง Claude Code หรือ Codex แล้วเข้าสู่ระบบ: ผู้ช่วยจะใช้โดยไม่ต้องมีคีย์
 settings-via-unsupported = ไม่รองรับ
 agent-unsupported = การติดตั้ง { $agent } นี้ไม่รองรับ: Heft จำกัดสิทธิ์ของมันไม่ได้ อัปเดตหรือเลือกตัวเลือกอื่นในการตั้งค่าผู้ช่วย
+settings-models-refresh = รีเฟรชรายการ
+settings-models-refreshing = กำลังรีเฟรชรายการ…
+settings-models-more = โมเดลอื่น: { $n } ค้นหาด้านล่าง (Enter เพื่อเลือก)
+settings-model-use = ใช้ “{ $name }”

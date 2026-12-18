@@ -578,3 +578,7 @@ settings-api-key-get = Ottieni una chiave { $provider }
 err-nokey-agents = Oppure installa Claude Code o Codex e accedi: l'assistente lo userà senza chiave.
 settings-via-unsupported = non supportato
 agent-unsupported = Questa installazione di { $agent } non è supportata: Heft non può limitarla. Aggiornala o scegli un'altra opzione nelle impostazioni dell'assistente.
+settings-models-refresh = Aggiorna l'elenco
+settings-models-refreshing = aggiornamento dell'elenco…
+settings-models-more = Altri modelli: { $n }. Cercalo qui sotto (Invio per scegliere)
+settings-model-use = Usa «{ $name }»

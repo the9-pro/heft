@@ -10,6 +10,7 @@ mod claude;
 mod codex;
 pub mod detect;
 pub mod drive;
+pub mod models;
 mod proc;
 pub mod prompt;
 

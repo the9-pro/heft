@@ -551,3 +551,7 @@ settings-api-key-get = { $provider } 키 받기
 err-nokey-agents = 또는 Claude Code나 Codex를 설치하고 로그인하세요. 어시스턴트가 키 없이 사용합니다.
 settings-via-unsupported = 지원되지 않음
 agent-unsupported = 이 { $agent } 설치는 지원되지 않습니다. Heft가 제한을 걸 수 없습니다. 업데이트하거나 도우미 설정에서 다른 방법을 선택하세요.
+settings-models-refresh = 목록 새로 고침
+settings-models-refreshing = 목록을 새로 고치는 중…
+settings-models-more = 다른 모델: { $n }. 아래에서 검색 (Enter로 선택)
+settings-model-use = “{ $name }” 사용

@@ -614,3 +614,7 @@ settings-api-key-get = احصل على مفتاح { $provider }
 err-nokey-agents = أو ثبّت Claude Code أو Codex وسجّل الدخول: سيستخدمه المساعد بدون مفتاح.
 settings-via-unsupported = غير مدعوم
 agent-unsupported = تثبيت { $agent } هذا غير مدعوم: لا يستطيع Heft تقييده. حدّثه أو اختر خيارًا آخر في إعدادات المساعد.
+settings-models-refresh = تحديث القائمة
+settings-models-refreshing = جارٍ تحديث القائمة…
+settings-models-more = نماذج أخرى: { $n }. ابحث أدناه (Enter للاختيار)
+settings-model-use = استخدام «{ $name }»

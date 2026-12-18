@@ -578,3 +578,7 @@ settings-api-key-get = { $provider } কী নিন
 err-nokey-agents = অথবা Claude Code বা Codex ইনস্টল করে সাইন ইন করুন: সহকারী কী ছাড়াই এটি ব্যবহার করবে।
 settings-via-unsupported = সমর্থিত নয়
 agent-unsupported = এই { $agent } ইনস্টলেশন সমর্থিত নয়: Heft এটিকে সীমাবদ্ধ করতে পারে না। এটি আপডেট করুন বা সহকারীর সেটিংসে অন্য বিকল্প বেছে নিন।
+settings-models-refresh = তালিকা রিফ্রেশ করুন
+settings-models-refreshing = তালিকা রিফ্রেশ হচ্ছে…
+settings-models-more = আরও মডেল: { $n }। নিচে খুঁজুন (বাছতে Enter)
+settings-model-use = “{ $name }” ব্যবহার করুন
