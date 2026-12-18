@@ -41,9 +41,27 @@ Heft is in the spirit of TreeSize. It is written in Rust with [GPUI Kit](https:/
 - **Assistant** (optional, DeepSeek): analyzes the scan, flags what can be freed with the reason and the cost of removing it, and answers questions about folders in a chat.
 - **MCP server** for your own AI agent (Claude Code, Codex and others): `heft mcp`, see below.
 
-## Download
+## Install
 
-Get the latest version from [Releases](https://github.com/the9-pro/heft/releases/latest):
+**macOS 12+** (Apple Silicon or Intel): open Terminal and run
+
+```sh
+curl -fsSL https://heft.the9.pro/install.sh | sh
+```
+
+The macOS build is not notarized by Apple yet, so macOS refuses to open a copy downloaded in a browser ("Apple could not verify..."). The [script](https://heft.the9.pro/install.sh) downloads the latest release for your processor, checks its SHA-256 against `SHA256SUMS.txt`, puts `Heft.app` into `/Applications` (or `~/Applications` when that is not writable) and opens it. A file downloaded by curl has no quarantine flag, so it opens without the warning. Run it again to update. `HEFT_NO_OPEN=1` skips opening the app, `HEFT_INSTALL_DIR=<folder>` installs elsewhere.
+
+**Windows, x64**: download [`Heft-windows-x64.exe`](https://github.com/the9-pro/heft/releases/latest/download/Heft-windows-x64.exe), a single portable program, and run it. Or install it with a Start menu shortcut from PowerShell:
+
+```powershell
+irm https://heft.the9.pro/install.ps1 | iex
+```
+
+The [script](https://heft.the9.pro/install.ps1) checks the SHA-256, puts Heft into `%LOCALAPPDATA%\Programs\Heft\heft.exe`, adds the shortcut and starts Heft. `$env:HEFT_NO_START = "1"` skips starting it, `$env:HEFT_NO_SHORTCUT = "1"` skips the shortcut, `$env:HEFT_INSTALL_DIR` installs elsewhere. Heft is not signed with a paid certificate yet, so SmartScreen may ask to confirm a browser download (*More info* → *Run anyway*).
+
+### Manual download
+
+All files are on [Releases](https://github.com/the9-pro/heft/releases/latest):
 
 | System | File |
 |---|---|
@@ -51,7 +69,11 @@ Get the latest version from [Releases](https://github.com/the9-pro/heft/releases
 | macOS 12+, Apple Silicon | `Heft-macos-arm64.dmg` or `Heft-macos-arm64.zip` |
 | macOS 12+, Intel | `Heft-macos-x64.dmg` or `Heft-macos-x64.zip` |
 
-Builds that are not code-signed say so in the release notes, with the steps to open them: on Windows SmartScreen may ask to confirm (*More info* → *Run anyway*); on macOS, if it says that Heft is damaged or cannot be opened, move Heft to Applications and run `xattr -dr com.apple.quarantine /Applications/Heft.app` once in Terminal.
+To open the `.dmg` build on macOS: drag Heft to Applications and open it; when macOS says it could not verify Heft (or that Heft is damaged), click *Done*, then open *System Settings* → *Privacy & Security*, scroll to *Security* and click *Open Anyway* next to the message about Heft. If there is no such button, run once in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Heft.app
+```
 
 Each file has a [minisign](https://jedisct1.github.io/minisign/) signature (`.minisig`) and a line in `SHA256SUMS.txt`. To check a download:
 
@@ -106,9 +128,22 @@ Without a path, Heft shows the start screen with your volumes. Ctrl+O / Cmd+O pi
 | Esc | Stop scan |
 | Ctrl+O / Cmd+O | Choose folder |
 
-## MCP server for your own agent
+## Use from your AI agent
 
-`heft mcp` runs Heft without a window as an [MCP](https://modelcontextprotocol.io) server over stdin/stdout. An agent you already use (Claude Code, Codex or any MCP client) then gets Heft's read-only tools: `scan`, `overview`, `list`, `top`, `describe`, `find`, `detect`, `query`, `installed_apps`. Each takes a path; a folder scanned before answers at once from its saved snapshot and refreshes in the background. *About and updates* → *Connect to your AI agent* copies ready-made setup text for the copy you are running. The tools only read; nothing is deleted or moved.
+`heft mcp` runs Heft without a window as an [MCP](https://modelcontextprotocol.io) server over stdin/stdout. An agent you already use (Claude Code, Codex or any MCP client) then gets Heft's read-only tools: `scan`, `overview`, `list`, `top`, `describe`, `find`, `detect`, `query`, `installed_apps`. Each takes a path; a folder scanned before answers at once from its saved snapshot and refreshes in the background. The tools only read; nothing is deleted or moved.
+
+The easiest way is to tell your agent:
+
+> Install Heft and connect it: read https://heft.the9.pro/agents.md
+
+[agents.md](https://heft.the9.pro/agents.md) (also at [llms.txt](https://heft.the9.pro/llms.txt)) has the install commands that open no window, the commands to register the server in Claude Code and Codex, the JSON config for other clients, and the order to use the tools in. With Heft installed by the scripts above, the server is:
+
+| System | Command |
+|---|---|
+| macOS | `/Applications/Heft.app/Contents/MacOS/heft mcp` |
+| Windows | `%LOCALAPPDATA%\Programs\Heft\heft.exe mcp` |
+
+For example, in Claude Code: `claude mcp add --scope user heft -- "/Applications/Heft.app/Contents/MacOS/heft" mcp`. In the Heft window, *About and updates* → *Connect to your AI agent* copies ready-made setup text for the copy you are running.
 
 ## Project layout
 
