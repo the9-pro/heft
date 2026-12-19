@@ -177,6 +177,7 @@ remove-nothing = Không có gì để xóa: các đường dẫn này không cò
 remove-items = { $n } mục
 # A notification; $error is the system's message, usually in English.
 op-failed = Không thực hiện được: { $error }
+internal-error = Lỗi nội bộ: { $error }. Heft vẫn tiếp tục chạy; chi tiết trong { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

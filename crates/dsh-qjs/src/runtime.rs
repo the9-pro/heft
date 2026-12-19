@@ -285,8 +285,8 @@ pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, h
             }
         }
         let wait = ctx.with(|ctx| -> f64 {
-            let timers: Object = ctx.globals().get("__timers").unwrap();
-            let next: Function = timers.get("next").unwrap();
+            let Ok(timers) = ctx.globals().get::<_, Object>("__timers") else { return -1.0 };
+            let Ok(next) = timers.get::<_, Function>("next") else { return -1.0 };
             next.call::<_, f64>(()).unwrap_or(-1.0)
         });
         let msg = if wait == 0.0 {
@@ -294,7 +294,9 @@ pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, h
         } else if wait < 0.0 {
             match rx.recv() { Ok(m) => Some(m), Err(_) => break }
         } else {
-            match rx.recv_timeout(Duration::from_secs_f64(wait / 1e3)) { Ok(m) => Some(m), Err(RecvTimeoutError::Timeout) => None, Err(_) => break }
+            // A timer far away (or NaN) would overflow Duration.
+            let wait = Duration::try_from_secs_f64(wait / 1e3).unwrap_or(Duration::from_secs(86_400 * 365));
+            match rx.recv_timeout(wait) { Ok(m) => Some(m), Err(RecvTimeoutError::Timeout) => None, Err(_) => break }
         };
         if let Some(m) = msg {
             // handle this message and anything else already queued, then come back for timers
@@ -307,8 +309,7 @@ pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, h
             continue;
         }
         ctx.with(|ctx| {
-            let timers: Object = ctx.globals().get("__timers").unwrap();
-            let fire: Function = timers.get("fire").unwrap();
+            let Ok(fire) = ctx.globals().get::<_, Object>("__timers").and_then(|t| t.get::<_, Function>("fire")) else { return };
             if let Err(e) = fire.call::<_, bool>(()).catch(&ctx) { eprintln!("[host] timer fire: {e}") }
         });
     }

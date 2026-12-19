@@ -382,7 +382,7 @@ pub(crate) fn serve(
                 stop.store(true, Ordering::Relaxed);
             }
         }
-        reader.join().unwrap()
+        reader.join().unwrap_or_else(|_| Err(io::Error::other("MFT reader panicked")))
     });
     match parsed {
         Ok(p) if !stop.load(Ordering::Relaxed) => {

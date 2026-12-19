@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- Fixed a crash when opening a file from the tree on Windows.
+- An internal error in a background task no longer closes the app: Heft shows a notice and keeps working. If the window itself fails, Heft restarts on the same folder.
+- Internal errors are written to crash.log in the data folder.
+- Hardened against damaged snapshots, odd registry values and runaway search patterns.
+
 ## 0.1.3
 
 - The model list in the assistant settings comes from the agent itself (Claude Code or Codex), is refreshed when the agent is updated or on request, and the model field suggests matches as you type.

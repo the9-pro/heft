@@ -186,6 +186,7 @@ remove-items = { $n ->
 }
 # A notification; $error is the system's message, usually in English.
 op-failed = হয়নি: { $error }
+internal-error = অভ্যন্তরীণ ত্রুটি: { $error }। Heft চলতে থাকবে; বিস্তারিত { $log } ফাইলে
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

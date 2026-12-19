@@ -195,7 +195,7 @@ impl Handle {
     /// Let the engine reach this host from now on; takes a host name or a URL.
     pub fn allow_host(&self, host_or_url: &str) {
         let host = reqwest::Url::parse(host_or_url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| host_or_url.to_string());
-        let mut list = self.hosts.lock().unwrap();
+        let mut list = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         if !host.is_empty() && !list.contains(&host) {
             list.push(host);
         }

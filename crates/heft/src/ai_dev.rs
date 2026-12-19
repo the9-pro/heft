@@ -16,6 +16,8 @@
 //! findings), `close-dialog`, `about-close`, `home` (start screen), `lang:<code>` (switch language now),
 //! `search:<text>` / `type:<text>` / `model-search:<text>` (put text in the search box / the chat box /
 //! the agent model field of the settings, as if typed).
+//! Files: `open:<name>` / `reveal:<name>` (a child of the scan root, as Enter / the menu item).
+//! Crash handling (crash.rs): `panic:bg` (a background task panics), `panic:ui` (the UI thread panics).
 
 use crate::ai_chat::Sheet;
 use crate::app::{HeftApp, P_AI, P_ROOT};
@@ -97,6 +99,31 @@ impl HeftApp {
                         let t0 = Instant::now();
                         while file.as_ref().is_some_and(|f| !f.exists()) && t0.elapsed() < Duration::from_secs(15) {
                             cx.background_executor().timer(Duration::from_millis(100)).await;
+                        }
+                    }
+                    // "open:<name>" / "reveal:<name>": a child of the scan root, as a double click / the menu would.
+                    "open" | "reveal" => {
+                        let _ = cx.update(|cx| {
+                            let Some(win) = cx.windows().into_iter().next() else { return };
+                            let _ = win.update(cx, |_, window, cx| {
+                                let _ = this.update(cx, |a, cx| {
+                                    let id = a.with_tree(|t| t.children_iter(t.root()).find(|&c| t.get(c).name == arg)).flatten();
+                                    eprintln!("[script] {cmd} {arg}: {}", if id.is_some() { "found" } else { "not found" });
+                                    match id {
+                                        Some(id) if cmd == "open" => a.open_node(id, window, cx),
+                                        Some(id) => a.reveal_node(id, window, cx),
+                                        None => {}
+                                    }
+                                });
+                            });
+                        });
+                    }
+                    // "panic:bg" / "panic:ui": a deliberate panic in a background job or on the UI thread (crash.rs).
+                    "panic" => {
+                        if arg == "ui" {
+                            let _ = this.update(cx, |_, _| if true { panic!("deliberate panic on the UI thread (script step)") });
+                        } else {
+                            cx.background_executor().spawn(async { if true { panic!("deliberate panic in a background task (script step)") } }).detach();
                         }
                     }
                     "close-dialog" | "lang" | "search" | "type" | "model-search" => {

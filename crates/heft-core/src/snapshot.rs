@@ -207,6 +207,15 @@ pub fn load(path: &Path, root: &Path) -> Option<(Tree, Meta)> {
     for _ in 0..COLS {
         sizes.push((r.u64()? as usize, r.u64()? as usize));
     }
+    // A damaged file must not ask for a huge buffer: an allocation that fails aborts.
+    // Every column but the names has a known width per node; a name is at most 64 KiB.
+    const WIDTH: [usize; COLS] = [1, 1, 4, 8, 8, 4, 2, 0];
+    let fits = |i: usize, raw: usize| {
+        raw <= data.len().saturating_mul(1 << 16) && if WIDTH[i] > 0 { Some(raw) == n.checked_mul(WIDTH[i]) } else { raw <= n.saturating_mul(1 << 16) }
+    };
+    if !sizes.iter().enumerate().all(|(i, &(raw, _))| fits(i, raw)) {
+        return None;
+    }
     let mut bodies = Vec::with_capacity(COLS);
     for &(_, p) in &sizes {
         bodies.push(r.take(p)?);

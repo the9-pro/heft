@@ -189,6 +189,7 @@ remove-items = { $n ->
 }
 # A notification; $error is the system's message, usually in English.
 op-failed = Não foi possível concluir: { $error }
+internal-error = Erro interno: { $error }. O Heft continua funcionando; detalhes em { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

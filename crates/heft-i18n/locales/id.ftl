@@ -177,6 +177,7 @@ remove-nothing = Tidak ada yang dihapus: jalur ini sudah tidak ada dalam hasil p
 remove-items = { $n } item
 # A notification; $error is the system's message, usually in English.
 op-failed = Gagal: { $error }
+internal-error = Kesalahan internal: { $error }. Heft tetap berjalan; detail ada di { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

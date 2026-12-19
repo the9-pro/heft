@@ -177,6 +177,7 @@ remove-nothing = 削除するものがありません。これらのパスはス
 remove-items = { $n }個の項目
 # A notification; $error is the system's message, usually in English.
 op-failed = 失敗しました: { $error }
+internal-error = 内部エラー: { $error }。Heft はそのまま動作します。詳細は { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

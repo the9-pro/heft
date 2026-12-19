@@ -177,6 +177,7 @@ remove-nothing = 삭제할 항목이 없습니다. 이 경로는 더 이상 스�
 remove-items = 항목 { $n }개
 # A notification; $error is the system's message, usually in English.
 op-failed = 실패했습니다: { $error }
+internal-error = 내부 오류: { $error }. Heft는 계속 작동합니다. 자세한 내용은 { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

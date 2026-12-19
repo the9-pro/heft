@@ -4,7 +4,7 @@ members = ["crates/heft-core", "crates/heft-i18n", "crates/dsh-qjs", "crates/hef
 default-members = ["crates/heft"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -16,7 +16,8 @@ homepage = "https://heft.the9.pro"
 codegen-units = 1
 lto = "fat"
 opt-level = 3
-panic = "abort"
+# A panic off the UI thread is caught and reported, one on it restarts the app (crates/heft/src/crash.rs).
+panic = "unwind"
 strip = true
 
 [profile.dev]

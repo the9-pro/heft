@@ -156,6 +156,7 @@ remove-items = { $n ->
    *[many] { $n } объектов
 }
 op-failed = Не получилось: { $error }
+internal-error = Внутренняя ошибка: { $error }. Heft работает дальше, подробности в { $log }
 
 ## Слепки
 

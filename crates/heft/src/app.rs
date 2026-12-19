@@ -10,6 +10,7 @@ use crate::rows::{Row, RowData, SortCache};
 use crate::state::Settings;
 use crate::tm_layout::TmLayout;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 use heft_core::platform::{self, Volume};
 use heft_core::{ExtStat, NodeId, Progress, Scan, ScanOptions, Tree};
@@ -147,10 +148,21 @@ impl HeftApp {
             this.request_map(cx);
             this.touch(P_ALL, cx);
         });
-        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let poll = cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
-                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    this.tick(cx);
+                    // A background job or thread panicked and was caught: say so, the rest goes on.
+                    if let Some(e) = crate::crash::take_caught() {
+                        let log = crate::crash::log_path();
+                        window.push_notification(
+                            crate::i18n::tf("internal-error", &[("error", crate::i18n::Arg::Str(&e)), ("log", crate::i18n::Arg::Str(&log.display().to_string()))]),
+                            cx,
+                        );
+                    }
+                });
+                if alive.is_err() {
                     break;
                 }
             }
@@ -363,6 +375,7 @@ impl HeftApp {
         let root = NodeId(0);
         drop_in_background(self.scan.replace(scan));
         self.root_path = Some(path.clone());
+        crate::crash::set_root(Some(path.clone()));
         self.settings.push_recent(&path);
         self.settings.save();
         self.expanded = Arc::new(HashSet::from([root]));
@@ -432,6 +445,7 @@ impl HeftApp {
         drop_in_background(self.snap.refresh.take());
         self.snap = Default::default();
         self.root_path = None;
+        crate::crash::set_root(None);
         self.scan_epoch += 1;
         self.rows = Arc::default();
         self.seen.clear();

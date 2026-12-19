@@ -160,7 +160,7 @@ impl Settings {
                 s.recent.push(v.to_string());
                 continue;
             }
-            let f = v.parse::<f32>().unwrap_or(0.);
+            let f = v.parse::<f32>().ok().filter(|f| f.is_finite()).unwrap_or(0.);
             match k {
                 "mode" => s.mode = *Mode::ALL.get(f as usize).unwrap_or(&Mode::Size),
                 "unit" => s.unit = UNITS.get(f as usize).map_or(Unit::Auto, |u| u.0),

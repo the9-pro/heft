@@ -16,6 +16,7 @@ mod ai_panel;
 mod ai_tip;
 mod app;
 mod autopilot;
+mod crash;
 mod filetype;
 mod i18n;
 mod jobs;
@@ -57,13 +58,8 @@ fn main() {
     if let Some(code) = heft_core::elevate::helper_main(&args) {
         std::process::exit(code);
     }
-    // No console in the release build: keep the last panic where it can be found.
-    std::panic::set_hook(Box::new(|info| {
-        let bt = std::backtrace::Backtrace::force_capture();
-        let _ = std::fs::write(std::env::temp_dir().join("heft-crash.log"), format!("{info}
-{bt}"));
-        eprintln!("{info}");
-    }));
+    // No console in the release build: every panic goes to <data>\crash.log (crash.rs).
+    crash::install();
     // `heft mcp`: the MCP server for the person's own agents, on stdin/stdout, no window.
     if args.get(1).is_some_and(|a| a == "mcp") {
         std::process::exit(heft_ai::mcp::serve());
@@ -71,6 +67,7 @@ fn main() {
     perf::init();
     let start = args.get(1).map(PathBuf::from);
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+        crash::ui_started();
         gpui_kit::init(cx);
         actions::bind_keys(cx);
         let settings = state::Settings::load();

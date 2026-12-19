@@ -177,6 +177,7 @@ remove-nothing = 没有可删除的项目：这些路径已不在扫描结果中
 remove-items = { $n } 个项目
 # A notification; $error is the system's message, usually in English.
 op-failed = 操作失败：{ $error }
+internal-error = 内部错误：{ $error }。Heft 继续运行，详情见 { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 

@@ -56,7 +56,7 @@ fn with(f: impl FnOnce(&mut Acc)) {
     if !on() {
         return;
     }
-    if let Some(a) = ACC.lock().unwrap().as_mut() {
+    if let Some(a) = ACC.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         f(a);
     }
 }
@@ -69,7 +69,7 @@ pub fn init() {
     if std::env::var_os("HEFT_PERF").is_none() {
         return;
     }
-    *ACC.lock().unwrap() = Some(Acc {
+    *ACC.lock().unwrap_or_else(|e| e.into_inner()) = Some(Acc {
         started: Instant::now(),
         phase: "start",
         scanning: false,

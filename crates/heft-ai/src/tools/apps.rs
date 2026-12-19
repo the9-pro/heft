@@ -33,7 +33,7 @@ pub fn list_apps() -> Vec<App> {
                 continue;
             }
             let d = get("InstallDate");
-            let date = if d.len() == 8 { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { d };
+            let date = if d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit()) { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { d };
             let app = App {
                 version: get("DisplayVersion"),
                 publisher: get("Publisher"),

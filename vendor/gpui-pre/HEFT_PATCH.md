@@ -2,7 +2,7 @@
 
 Copy of the crates.io package `gpui-pre` 0.3.12 (Zed's GPUI, snapshot of zed@d2a4fb6), Apache-2.0
 (`LICENSE-APACHE`). Plugged in by `[patch.crates-io]` in the root `Cargo.toml`. Every change is marked
-`heft: rtl`.
+`heft: rtl` or `heft: panic`.
 
 ## What and why
 
@@ -26,6 +26,15 @@ puts the paragraph's end on the first row. Now:
 Not done: caret position, hit testing and selection (`x_for_index`, `index_for_x`, `closest_index_for_x`)
 still assume x grows with the byte index, so in right-to-left text the caret and the selection are off.
 
+## Panics in background tasks (`heft: panic`)
+
+`src/executor.rs`, `BackgroundExecutor::spawn_with_priority`: the future runs inside `catch_unwind`; a panic
+leaves the task pending for ever instead of closing it. A closed task makes whoever awaits it panic with
+"Task polled after completion", and that is usually a foreground task on the main thread, where a panic
+loses the entity being updated and unwinds into the window procedure (abort). Heft's panic hook
+(`crates/heft/src/crash.rs`) writes the log and the window reports it. Needs `panic = "unwind"` (root
+`Cargo.toml`). Removing: drop the `let future = async move { ... }` block.
+
 ## Upstream
 
 - zed-industries/zed PR #65344 "Improve Arabic and bidirectional text support across GPUI" (closed without
@@ -34,7 +43,7 @@ still assume x grows with the byte index, so in right-to-left text the caret and
 
 ## Removing
 
-When gpui-kit moves to a gpui-pre that wraps right-to-left paragraphs: delete this folder and its line under
+The `heft: panic` block can stay or go on its own. When gpui-kit moves to a gpui-pre that wraps right-to-left paragraphs: delete this folder and its line under
 `[patch.crates-io]`; `gpui-pre-windows` and `gpui-base` patches call `gpui::text_starts_rtl`,
 `gpui::text_has_rtl` and `LineLayout::range_width`, so drop or port them in the same step.
 `git diff --no-index <registry copy> vendor/gpui-pre` shows every change.

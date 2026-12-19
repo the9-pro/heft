@@ -89,17 +89,29 @@ impl HeftApp {
 
     pub fn open_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(p) = self.node_path(id) {
-            if let Err(e) = open_path(&p) {
-                window.push_notification(tf("op-failed", &[("error", Arg::Str(&e.to_string()))]), cx);
-            }
+            self.shell_op(window, cx, move || open_path(&p));
         }
+    }
+
+    /// Open and reveal go through the shell, which pumps window messages while
+    /// it starts the other program. On the UI thread that re-enters the window
+    /// procedure in the middle of an event and aborts the app, so they run on
+    /// a background thread and only a failure comes back.
+    fn shell_op(&mut self, window: &mut Window, cx: &mut Context<Self>, op: impl FnOnce() -> io::Result<()> + Send + 'static) {
+        let task = cx.background_spawn(async move { op() });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update_in(cx, |_, window, cx| {
+                    window.push_notification(tf("op-failed", &[("error", Arg::Str(&e.to_string()))]), cx);
+                });
+            }
+        })
+        .detach();
     }
 
     pub fn reveal_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(p) = self.node_path(id) {
-            if let Err(e) = reveal_path(&p) {
-                window.push_notification(tf("op-failed", &[("error", Arg::Str(&e.to_string()))]), cx);
-            }
+            self.shell_op(window, cx, move || reveal_path(&p));
         }
     }
 

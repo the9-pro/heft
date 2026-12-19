@@ -10,7 +10,8 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
+use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -97,8 +98,33 @@ fn shell_execute(verb: &str, file: &Path, params: &str) -> io::Result<()> {
     if r as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// Blocks until the shell has started the program (it may show its own
+/// dialogs meanwhile), so never call it on the UI thread: the shell pumps
+/// window messages there.
 pub fn open(path: &Path) -> io::Result<()> {
-    shell_execute("open", path, "")
+    // The shell may hand the file to a COM extension, which wants an
+    // apartment; a short-lived thread of its own gets one.
+    let file = wide(path);
+    std::thread::Builder::new()
+        .name("heft-open".into())
+        .spawn(move || {
+            let com = unsafe { CoInitializeEx(null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32) } >= 0;
+            let verb = wide("open");
+            let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+            info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+            // The thread ends right after: finish everything before returning.
+            info.fMask = SEE_MASK_NOASYNC;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.nShow = SW_SHOWNORMAL;
+            let r = if unsafe { ShellExecuteExW(&mut info) } != 0 { Ok(()) } else { Err(io::Error::last_os_error()) };
+            if com {
+                unsafe { CoUninitialize() };
+            }
+            r
+        })?
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("open failed")))
 }
 
 pub fn is_elevated() -> bool {

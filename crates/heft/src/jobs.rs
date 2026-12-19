@@ -47,7 +47,8 @@ impl HeftApp {
             }
             let mut tree = tree.read();
             let t0 = Instant::now();
-            let out = rows::build(&mut tree, &opts, &expanded, selected, &mut cache, scanning, &stale);
+            // A panic leaves the rows as they were; the next request builds again.
+            let out = crate::crash::guard(|| rows::build(&mut tree, &opts, &expanded, selected, &mut cache, scanning, &stale)).flatten();
             crate::perf::rows(t0.elapsed());
             out
         });
@@ -166,7 +167,7 @@ impl HeftApp {
         let old = if std::mem::take(&mut self.snap.no_anim) { None } else { self.tm.clone() };
         let order = self.tm_order.clone();
         let (marks, spotlight) = (self.ai.marks.clone(), self.settings.spotlight);
-        let task = cx.background_spawn(async move {
+        let task = cx.background_spawn(async move { crate::crash::guard(move || {
             let mut order = order.lock().unwrap_or_else(|e| e.into_inner());
             let tree = tree.read();
             let t0 = Instant::now();
@@ -200,13 +201,14 @@ impl HeftApp {
             let plan = old.as_ref().and_then(|old| tm_anim::plan(old, &layout));
             crate::perf::treemap(t0.elapsed());
             (layout, plan, finished && exact.is_none())
-        });
+        }) });
         let shown = self.tm.as_ref().map(Arc::as_ptr);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let (layout, plan, need_legend) = task.await;
+            // `None`: the job panicked; the shown map stays and the next request draws again.
+            let done = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.tm_busy = false;
-                if epoch == this.scan_epoch {
+                if let Some((layout, plan, need_legend)) = done.filter(|_| epoch == this.scan_epoch) {
                     // The plan is from the map shown when the job started.
                     let same = shown.is_some() && this.tm.as_ref().map(Arc::as_ptr) == shown;
                     this.set_tm(Some(Arc::new(layout)), plan.filter(|_| same), cx);
@@ -233,7 +235,7 @@ impl HeftApp {
         self.legend_busy = true;
         let tree = scan.tree().clone();
         let (root, epoch, legends) = (self.map_root, self.scan_epoch, self.legend_cache.clone());
-        let task = cx.background_spawn(async move {
+        let task = cx.background_spawn(async move { crate::crash::guard(move || {
             let tree = tree.read();
             let root = map_root_of(&tree, root);
             let key = (root, tree.generation());
@@ -247,12 +249,13 @@ impl HeftApp {
                 cache.remove(0);
             }
             cache.push((key, totals));
-        });
+        }) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            task.await;
+            // A panicked walk does not ask for the map again (it would ask for the walk again).
+            let ok = task.await.is_some();
             let _ = this.update(cx, |this, cx| {
                 this.legend_busy = false;
-                if epoch == this.scan_epoch {
+                if ok && epoch == this.scan_epoch {
                     this.request_map(cx);
                 }
             });

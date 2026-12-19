@@ -137,6 +137,15 @@ impl BackgroundExecutor {
     where
         R: Send + 'static,
     {
+        // heft: panic. A panicking task would close its Task, and whoever awaits
+        // it (usually on the main thread) would then panic too. Caught here: the
+        // panic hook has reported it, and the task simply never finishes.
+        let future = async move {
+            match std::panic::AssertUnwindSafe(future).catch_unwind().await {
+                Ok(output) => output,
+                Err(_) => std::future::pending().await,
+            }
+        };
         if priority == Priority::RealtimeAudio {
             self.inner.spawn_realtime(future)
         } else {

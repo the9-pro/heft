@@ -151,15 +151,28 @@ impl Driver {
         // Boot a moment after start, or right away when the first command comes.
         match self.rx.recv_timeout(BOOT_DELAY) {
             Ok(m) => {
-                self.boot();
-                self.handle(m);
+                self.guarded(|d| d.boot());
+                self.guarded(|d| d.handle(m));
             }
-            Err(RecvTimeoutError::Timeout) => self.boot(),
+            Err(RecvTimeoutError::Timeout) => self.guarded(|d| d.boot()),
             Err(RecvTimeoutError::Disconnected) => return,
         }
         while let Ok(m) = self.rx.recv() {
-            self.handle(m);
+            self.guarded(|d| d.handle(m));
         }
+    }
+
+    /// A panic in one message ends the running turn with an error (or shows
+    /// one) and the driver goes on with the next message.
+    fn guarded(&mut self, f: impl FnOnce(&mut Self)) {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let Err(p) = catch_unwind(AssertUnwindSafe(|| f(self))) else { return };
+        let text = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+        let e = format!("internal error: {}", first_line(&text));
+        let _ = catch_unwind(AssertUnwindSafe(|| match self.turn.as_ref().map(|t| t.seq) {
+            Some(seq) => self.on_done(seq, Err(e)),
+            None => self.fail_now(&e),
+        }));
     }
 
     fn handle(&mut self, m: Msg) {

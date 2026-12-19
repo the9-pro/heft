@@ -42,7 +42,7 @@ impl Net {
         }
         // Plain http only to this machine (a local model server).
         let local = matches!(host, "localhost" | "127.0.0.1" | "[::1]");
-        (url.scheme() == "https" || url.scheme() == "http" && local) && self.allow.lock().unwrap().iter().any(|a| a == host)
+        (url.scheme() == "https" || url.scheme() == "http" && local) && self.allow.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|a| a == host)
     }
 
     /// Start a request. Returns Err(reason) synchronously when policy refuses it.

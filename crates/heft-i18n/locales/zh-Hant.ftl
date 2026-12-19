@@ -177,6 +177,7 @@ remove-nothing = 沒有可移除的項目：這些路徑已不在掃描結果中
 remove-items = { $n } 個項目
 # A notification; $error is the system's message, usually in English.
 op-failed = 操作失敗：{ $error }
+internal-error = 內部錯誤：{ $error }。Heft 繼續執行，詳情見 { $log }
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
