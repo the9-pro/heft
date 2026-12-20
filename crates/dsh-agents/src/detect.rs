@@ -1,28 +1,45 @@
-//! Finding Claude Code and Codex on this computer, and whether they are signed in. Runs once on a
-//! background thread at start (a few short commands, no model call, no usage spent).
+//! Finding Claude Code and Codex on this computer, and whether they are signed in. `detect` runs a few
+//! short commands (no model call, no usage spent) on a background thread; `locate` only looks at files.
 //!
 //! A GUI app on macOS gets a short PATH, so the usual install folders are searched too. On Windows the
 //! Codex desktop app ships its CLI inside its package folder, found through the package repository.
 
-use super::proc;
+use crate::App;
 use crate::backend::{Harness, Via};
+use crate::proc;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const CHECK: Duration = Duration::from_secs(15);
 
-/// Agents found, Claude Code first. HEFT_NO_HARNESS=1 hides them (testing the no-agent case).
-pub fn detect() -> Vec<Harness> {
-    if std::env::var_os("HEFT_NO_HARNESS").is_some() {
+/// Agents found, Claude Code first. `App::no_harness_env` set hides them (testing the no-agent case).
+pub fn detect(app: &App) -> Vec<Harness> {
+    if std::env::var_os(app.no_harness_env).is_some() {
         return Vec::new();
     }
     let (a, b) = std::thread::scope(|s| {
-        let a = s.spawn(claude);
-        let b = s.spawn(codex);
+        let a = s.spawn(|| claude(app));
+        let b = s.spawn(|| codex(app));
         (a.join().ok().flatten(), b.join().ok().flatten())
     });
     a.into_iter().chain(b).collect()
+}
+
+/// The agents' executables only, Claude Code first: no process is started, so nothing is known about
+/// version, sign-in or locks yet (`version` empty, `signed_in` None).
+pub fn locate(app: &App) -> Vec<Harness> {
+    if std::env::var_os(app.no_harness_env).is_some() {
+        return Vec::new();
+    }
+    let codex = find("codex", &codex_dirs()).map(|f| if is_cmd(&f) { real_codex(&f).unwrap_or(f) } else { f });
+    [(Via::Claude, find("claude", &claude_dirs())), (Via::Codex, codex)]
+        .into_iter()
+        .filter_map(|(via, exe)| {
+            let exe = exe?;
+            Some(Harness { via, exe, version: String::new(), signed_in: None, models: crate::models::fallback(via), models_fresh: false, features: Vec::new(), supported: true })
+        })
+        .collect()
 }
 
 fn home() -> Option<PathBuf> {
@@ -40,7 +57,7 @@ fn find(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
 }
 
 /// Usual install folders of the agents and of node (an npm-installed agent is a node script).
-pub(super) fn common_dirs() -> Vec<PathBuf> {
+pub(crate) fn common_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(h) = home() {
         v.push(h.join(".local/bin"));
@@ -65,10 +82,10 @@ pub(super) fn common_dirs() -> Vec<PathBuf> {
 }
 
 /// The agent's own list kept for this version, else the fallback (the driver then asks the agent).
-fn models_for(via: Via, version: &str) -> (Vec<crate::backend::AgentModel>, bool) {
-    match super::models::cached(via, version) {
+fn models_for(app: &App, via: Via, version: &str) -> (Vec<crate::backend::AgentModel>, bool) {
+    match crate::models::cached(app, via, version) {
         Some(m) => (m, true),
-        None => (super::models::fallback(via), false),
+        None => (crate::models::fallback(via), false),
     }
 }
 
@@ -80,12 +97,16 @@ fn version(exe: &Path) -> Option<String> {
     (ok && !v.is_empty()).then_some(v)
 }
 
-fn claude() -> Option<Harness> {
+fn claude_dirs() -> Vec<PathBuf> {
     let mut extra = common_dirs();
     if let Some(h) = home() {
         extra.push(h.join(".claude/local"));
     }
-    let exe = find("claude", &extra)?;
+    extra
+}
+
+fn claude(app: &App) -> Option<Harness> {
+    let exe = find("claude", &claude_dirs())?;
     let version = version(&exe)?;
     let signed_in = if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
         Some(true)
@@ -94,7 +115,7 @@ fn claude() -> Option<Harness> {
         c.args(["auth", "status"]);
         proc::output(c, CHECK).and_then(|(_, out)| serde_json::from_str::<Value>(out.trim()).ok()).and_then(|v| v["loggedIn"].as_bool())
     };
-    let (models, models_fresh) = models_for(Via::Claude, &version);
+    let (models, models_fresh) = models_for(app, Via::Claude, &version);
     // claude.cmd (npm on Windows) is fine: every argument is one line, the prompt and config go in files and stdin.
     Some(Harness { via: Via::Claude, exe, version, signed_in, models, models_fresh, features: Vec::new(), supported: true })
 }
@@ -126,7 +147,7 @@ fn codex_app() -> Vec<PathBuf> {
     v
 }
 
-/// npm's codex.cmd runs a node launcher; cmd.exe would cut Heft's multi-line instructions at the first
+/// npm's codex.cmd runs a node launcher; cmd.exe would cut the app's multi-line instructions at the first
 /// line break, so the real codex.exe the package ships is used instead (None: not found, not run).
 fn real_codex(cmd: &Path) -> Option<PathBuf> {
     fn walk(d: &Path, depth: u32) -> Option<PathBuf> {
@@ -145,12 +166,19 @@ fn real_codex(cmd: &Path) -> Option<PathBuf> {
     walk(&cmd.parent()?.join(r"node_modules\@openai\codex"), 7)
 }
 
-fn codex() -> Option<Harness> {
+fn codex_dirs() -> Vec<PathBuf> {
     let mut extra = common_dirs();
     extra.extend(codex_app());
-    let found = find("codex", &extra)?;
-    let is_cmd = found.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
-    let real = if is_cmd { real_codex(&found) } else { Some(found.clone()) };
+    extra
+}
+
+fn is_cmd(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
+}
+
+fn codex(app: &App) -> Option<Harness> {
+    let found = find("codex", &codex_dirs())?;
+    let real = if is_cmd(&found) { real_codex(&found) } else { Some(found.clone()) };
     let exe = real.clone().unwrap_or(found);
     let version = version(&exe)?;
     let mut c = proc::command(&exe);
@@ -165,11 +193,19 @@ fn codex() -> Option<Harness> {
     if proc::output(c, CHECK).is_some_and(|(_, out)| out.contains("--no-subagents")) {
         features.push("cli:no-subagents".into());
     }
-    // Closed by default: without its shell switches in the list Heft cannot turn the shell off.
-    let supported = real.is_some() && super::codex::LOCKS.iter().all(|f| features.iter().any(|k| k == f));
-    if !supported {
-        eprintln!("heft-ai: this Codex cannot be locked down (real exe: {}, features: {}), not used", real.is_some(), features.len());
+    // Closed by default: without its shell switches in the list the shell cannot be turned off.
+    let has = |locks: &[&str]| locks.iter().all(|f| features.iter().any(|k| k == f));
+    let mut supported = real.is_some() && has(crate::codex::LOCKS);
+    if supported && app.strict {
+        // Code mode and apply_patch must go too, or this Codex is not run.
+        let catalog = if has(crate::codex_lock::LOCKS) { crate::codex_lock::write_catalog(app, proc::command(&exe)) } else { Err("no code-mode host switch".into()) };
+        if let Err(e) = catalog {
+            eprintln!("{}: this Codex cannot be locked down strictly ({e}), not used", app.log);
+            supported = false;
+        }
+    } else if !supported {
+        eprintln!("{}: this Codex cannot be locked down (real exe: {}, features: {}), not used", app.log, real.is_some(), features.len());
     }
-    let (models, models_fresh) = models_for(Via::Codex, &version);
+    let (models, models_fresh) = models_for(app, Via::Codex, &version);
     Some(Harness { via: Via::Codex, exe, version, signed_in, models, models_fresh, features, supported })
 }

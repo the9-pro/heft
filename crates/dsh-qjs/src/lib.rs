@@ -17,9 +17,12 @@
 mod bytecode;
 mod image_ops;
 mod net;
+mod overlay;
 mod runtime;
 mod store;
 
+pub use overlay::overlay;
+pub use store::stored_credential;
 use runtime::Msg;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -61,6 +64,8 @@ pub struct Config {
     /// Turn the list off: the engine may reach any http(s) host.
     pub allow_any_host: bool,
     pub app: AppServer,
+    /// Runs first on the engine thread, e.g. to lower its priority. Default: none.
+    pub on_thread_start: Option<fn()>,
 }
 
 impl Config {
@@ -68,6 +73,7 @@ impl Config {
         Config {
             worker, image_gz, overlays: vec![], data_dir: data_dir.into(), allow_hosts: vec!["api.deepseek.com".into()], allow_any_host: false,
             app: AppServer { name: "app".into(), instructions: None, tools: vec![] },
+            on_thread_start: None,
         }
     }
 }
@@ -148,7 +154,12 @@ impl Engine {
         let (t, h) = (tx.clone(), hosts.clone());
         // QuickJS recursion lives on the native stack; Windows threads default to 1 MiB.
         let thread = std::thread::Builder::new().name("dsh-qjs".into()).stack_size(512 << 20)
-            .spawn(move || runtime::run(Arc::new(cfg), t, rx, rtx, h)).expect("spawn engine thread");
+            .spawn(move || {
+                if let Some(f) = cfg.on_thread_start {
+                    f();
+                }
+                runtime::run(Arc::new(cfg), t, rx, rtx, h)
+            }).expect("spawn engine thread");
         Engine { h: Handle { tx, hosts }, ready: Some(ready), thread: Some(thread) }
     }
 

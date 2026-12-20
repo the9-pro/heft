@@ -59,7 +59,7 @@ fn main() {
         };
         let mut stop_at = stop_at;
         if prompt == "analyze" { hub.analyze() } else { hub.ask(prompt, None) }
-        let (mut seen_working, mut last_gen) = (false, 0);
+        let (mut seen_working, mut last_gen, mut grown) = (false, 0, 0);
         loop {
             std::thread::sleep(Duration::from_millis(100));
             if stop_at.is_some_and(|t| Instant::now() >= t) {
@@ -90,6 +90,13 @@ fn main() {
                     ItemKind::Note(n) => println!("[{at:>5.1}s] note {n:?} context {:.3}", c.context),
                 }
                 shown += 1;
+            }
+            // An answer still being written: how far it has come (shows that it arrives in pieces).
+            if let Some(ItemKind::Text { text, streaming: true }) = c.items.get(shown).map(|i| &i.kind) {
+                if text.len() != grown {
+                    grown = text.len();
+                    println!("[{:>5.1}s] streaming: {grown} bytes", t0.elapsed().as_secs_f64());
+                }
             }
             let failed = matches!(c.items.last().map(|i| &i.kind), Some(ItemKind::Error { .. }));
             if (seen_working && !c.working) || failed || hub.state().status.phase == Phase::Error { break }

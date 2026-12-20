@@ -1,37 +1,50 @@
 //! Claude Code headless: `claude -p` with stream-json output, its events turned into the chat's.
 //!
-//! Locked down by its own flags: built-in tools only WebSearch (`--tools`), Heft's MCP server only
-//! (`--mcp-config` + `--strict-mcp-config`), nothing outside the allow list and no permission prompts
-//! (`--permission-mode dontAsk`), no user or project settings, hooks, CLAUDE.md or skills
-//! (`--setting-sources ""`, `--disable-slash-commands`), Heft's own system prompt.
+//! Locked down by its own flags: built-in tools only WebSearch or none at all (`--tools`), the app's MCP
+//! server only (`--mcp-config` + `--strict-mcp-config`), nothing outside the allow list and no permission
+//! prompts (`--permission-mode dontAsk`), no user or project settings, hooks, CLAUDE.md or skills
+//! (`--setting-sources ""`, `--disable-slash-commands`), the app's own system prompt.
 
-use super::{Out, Turn};
+use crate::App;
+use crate::run::{Out, Turn};
 use dsh_qjs::Event;
 use serde_json::{Value, json};
+use std::path::Path;
 
-pub fn args(t: &Turn) -> Vec<String> {
+pub fn args(app: &App, t: &Turn, mcp_config: &Path, prompt_file: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].map(String::from).to_vec();
     if !t.model.is_empty() {
         a.push(format!("--model={}", t.model));
     }
-    a.extend(["--tools", "WebSearch", "--allowedTools", "mcp__heft__*", "WebSearch", "--permission-mode", "dontAsk"].map(String::from));
-    a.extend(["--mcp-config".into(), t.mcp_config.to_string_lossy().into_owned(), "--strict-mcp-config".into()]);
+    let allowed = format!("{}*", app.prefix());
+    if app.web_search {
+        a.extend(["--tools".into(), "WebSearch".into(), "--allowedTools".into(), allowed, "WebSearch".into()]);
+    } else {
+        // `=` with nothing after: no built-in tool at all.
+        a.extend(["--tools=".into(), "--allowedTools".into(), allowed]);
+    }
+    a.extend(["--permission-mode", "dontAsk"].map(String::from));
+    a.extend(["--mcp-config".into(), mcp_config.to_string_lossy().into_owned(), "--strict-mcp-config".into()]);
     // `=` with nothing after: no empty argument (cmd.exe would mangle it for claude.cmd).
     a.extend(["--setting-sources=".into(), "--disable-slash-commands".into()]);
-    a.extend(["--system-prompt-file".into(), t.prompt_file.to_string_lossy().into_owned()]);
+    a.extend(["--system-prompt-file".into(), prompt_file.to_string_lossy().into_owned()]);
     if let Some(id) = &t.resume {
         a.extend(["--resume".into(), id.clone()]);
     }
     a
 }
 
-/// The MCP config file: Heft's attach proxy with the window's address. The token is not in it: the proxy
-/// inherits it from Claude's environment.
-pub fn mcp_config(exe: &str, addr: &str) -> String {
-    json!({ "mcpServers": { "heft": { "type": "stdio", "command": exe, "args": ["mcp", "--attach", addr] } } }).to_string()
+/// The MCP config file: the app's attach proxy with the bridge's address. The token is not in it: the
+/// proxy inherits it from Claude's environment.
+pub fn mcp_config(app: &App, addr: &str) -> String {
+    let mut args: Vec<&str> = app.attach_args.to_vec();
+    args.push(addr);
+    let mut servers = serde_json::Map::new();
+    servers.insert(app.name.into(), json!({ "type": "stdio", "command": app.exe, "args": args }));
+    json!({ "mcpServers": servers }).to_string()
 }
 
-/// Claude's WebSearch shows like Heft's own web_search.
+/// Claude's WebSearch shows like the engine's own web_search.
 fn tool(name: &str, input: &Value) -> (String, Value) {
     match name {
         "WebSearch" => ("web_search".into(), json!({ "query": input["query"] })),
@@ -41,19 +54,18 @@ fn tool(name: &str, input: &Value) -> (String, Value) {
 }
 
 /// Text of a tool_result's content: a string or text blocks (images are left to the chat's `look`).
-fn result_text(c: &Value) -> String {
+fn result_text(app: &App, c: &Value) -> String {
     let t = match c {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     };
-    super::strip_note(t)
+    app.strip_note(t)
 }
 
-#[derive(Default)]
-pub struct Mapper;
+pub struct Mapper(pub &'static App);
 
-impl super::Mapper for Mapper {
+impl crate::run::Mapper for Mapper {
     fn line(&mut self, v: &Value, out: &mut Vec<Out>) {
         match v["type"].as_str().unwrap_or("") {
             "system" if v["subtype"] == "init" => {
@@ -62,6 +74,9 @@ impl super::Mapper for Mapper {
                 }
                 if let Some(m) = v["model"].as_str() {
                     out.push(Out::Model(m.to_string()));
+                }
+                if std::env::var_os(self.0.trace_env).is_some() {
+                    eprintln!("[Claude Code] tools: {}", v["tools"]);
                 }
             }
             "stream_event" => {
@@ -96,7 +111,7 @@ impl super::Mapper for Mapper {
                     out.push(Out::Ev(Event::ToolResult {
                         id: c["tool_use_id"].as_str().unwrap_or("").to_string(),
                         name: String::new(),
-                        output: result_text(&c["content"]),
+                        output: result_text(self.0, &c["content"]),
                         is_error: c["is_error"].as_bool().unwrap_or(false),
                     }));
                 }

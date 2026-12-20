@@ -1,10 +1,11 @@
 //! The driver's side of agent turns: start the agent with the conversation's session, feed its output
 //! into the same event path as the engine's (`Driver::on_event` / `on_done`), keep the conversation.
 
-use super::{Out, Tree, Turn};
+use super::{Out, Tree};
+use dsh_agents::Turn;
 use crate::backend::Via;
 use crate::engine::{Driver, Msg, Running};
-use crate::transcript::Reducer;
+use crate::transcript;
 use dsh_qjs::{Event, Timed, TurnOutcome};
 use std::sync::Arc;
 use std::time::Instant;
@@ -36,7 +37,7 @@ impl Driver {
             return;
         }
         if self.bridge.is_none() {
-            match super::bridge::start(&self.inner) {
+            match super::start_bridge(&self.inner) {
                 Ok(b) => self.bridge = Some(b),
                 Err(e) => {
                     self.fail_now(&format!("Heft's tools could not be offered to {}: {e}", via.label()));
@@ -48,23 +49,19 @@ impl Driver {
         let model = chat.agent_model_for(via);
         let sent = crate::lang::mark(&prompt);
         let resume = chat.session.clone().filter(|_| chat.chat_via == Some(via));
-        let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let shown_model = if model.is_empty() { "default".to_string() } else { model.clone() };
         let turn = Turn {
             model,
             resume,
             prompt: sent.clone(),
             system: super::prompt::system(&shown_model),
-            exe,
             addr: bridge.addr.clone(),
             token: bridge.fresh_token(),
-            mcp_config: super::run_dir().join("mcp.json"),
-            prompt_file: super::run_dir().join("system.md"),
         };
         self.seq += 1;
         let seq = self.seq;
         let tx = self.tx.clone();
-        let tree = match super::run(&h, turn, move |o, at| {
+        let tree = match dsh_agents::run(super::app(), &h, turn, move |o, at| {
             let _ = tx.send(Msg::Agent(seq, o, at));
         }) {
             Ok(t) => t,
@@ -76,7 +73,7 @@ impl Driver {
         eprintln!("heft-ai: {} turn started", via.label());
         let session = chat.session.clone().filter(|_| chat.chat_via == Some(via));
         // No compaction meter for an agent: its context is its own business.
-        let red = Reducer::new(self.turn_no, u64::MAX);
+        let red = transcript::reducer(self.turn_no, u64::MAX);
         self.turn = Some(Running {
             seq,
             session: session.clone().unwrap_or_default(),
@@ -125,6 +122,6 @@ impl Driver {
         events.push(Event::User { text: a.sent });
         events.extend(a.events.into_iter().filter(|e| !matches!(e, Event::TextDelta { .. } | Event::ReasoningDelta { .. })));
         events.push(Event::TurnEnd { reason: reason.to_string(), error: error.map(str::to_string) });
-        super::chats::append(&id, a.via, &events);
+        dsh_agents::chats::append(super::app(), &id, a.via, &events);
     }
 }

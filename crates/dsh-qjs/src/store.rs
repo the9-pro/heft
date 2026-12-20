@@ -92,6 +92,34 @@ impl Store {
     }
 }
 
+/// A key the engine with data folder `data` keeps under `key_ref`, read without starting it and without
+/// writing anything (another app of the same user reusing a key typed there).
+pub fn stored_credential(data: &Path, key_ref: &str) -> Option<String> {
+    let dir = data.join("vfs");
+    let (_, rec) = decode(&std::fs::read(dir.join(file_name(SECRET_KEY))).ok()?, &dir).ok()?;
+    let Record::File { bytes, .. } = rec else { return None };
+    credential_refs(&String::from_utf8(bytes).ok()?).into_iter().find(|r| r.0 == key_ref).map(|r| r.1)
+}
+
+/// `refs:` entries of the credentials YAML (`  NAME: value`).
+fn credential_refs(yaml: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in yaml.lines() {
+        if !line.starts_with(' ') {
+            inside = line.trim_end() == "refs:";
+            continue;
+        }
+        if inside && let Some((k, v)) = line.trim().split_once(':') {
+            let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
+            if !v.is_empty() {
+                out.push((k.trim().to_string(), v.to_string()));
+            }
+        }
+    }
+    out
+}
+
 // record: MAGIC | u32 keylen | key | u8 kind (0 file, 1 tomb, 2 DPAPI-sealed file) | u32 mode | f64 mtime | bytes
 fn encode(key: &str, rec: &Record, dir: &Path) -> Result<Vec<u8>, String> {
     let mut v = Vec::new();

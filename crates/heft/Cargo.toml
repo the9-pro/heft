@@ -12,6 +12,7 @@ homepage.workspace = true
 [dependencies]
 heft-core = { path = "../heft-core" }
 heft-ai = { path = "../heft-ai" }
+dsh-app = { path = "../dsh-app" }
 heft-i18n = { path = "../heft-i18n" }
 gpui-kit = "=0.9.1"
 parking_lot = "0.12.5"

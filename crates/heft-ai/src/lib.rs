@@ -46,6 +46,7 @@ mod tools;
 mod transcript;
 
 pub use backend::{AgentModel, ApiConf, ApiProvider, Backend, Harness, PROVIDERS, ProviderInfo, Via};
+pub use dsh_app::{ChatItem, ErrorKind, ItemKind, KeyCheck, Note, ToolCall};
 use engine::Cmd;
 use hub::Inner;
 pub use prefs::data_dir;
@@ -162,68 +163,6 @@ impl AiState {
 
 // ---- the conversation
 
-/// One entry of the transcript. Items are only ever replaced as a whole
-/// (`Arc` swapped), so the UI tells a changed item by pointer.
-#[derive(Clone, Debug)]
-pub struct ChatItem {
-    /// Stable within a `ChatState::epoch`.
-    pub id: u64,
-    /// The turn it belongs to (a user message starts a turn).
-    pub turn: u64,
-    pub kind: ItemKind,
-}
-
-#[derive(Clone, Debug)]
-pub enum ItemKind {
-    /// What the person sent (`ANALYZE_PROMPT` is shown under the app's own label).
-    User(String),
-    /// Assistant text, markdown. `streaming` while deltas still arrive.
-    Text { text: String, streaming: bool },
-    /// The model's reasoning before it answered or acted. `ms` once it ended (None in restored history).
-    Thinking { text: String, ms: Option<u64>, streaming: bool },
-    Tool(ToolCall),
-    Error { kind: ErrorKind, text: String },
-    Note(Note),
-}
-
-#[derive(Clone, Debug)]
-pub struct ToolCall {
-    pub call_id: String,
-    /// Heft's tools without the `mcp__heft__` prefix ("overview"); engine tools as they are ("read_image").
-    pub name: String,
-    pub args: serde_json::Value,
-    /// None while it runs.
-    pub result: Option<String>,
-    pub failed: bool,
-    /// Duration (None in restored history and while running).
-    pub ms: Option<u64>,
-    /// Model step within the turn: calls of one step ran together.
-    pub step: u32,
-    /// The treemap PNG `look` produced, when this is a `look` call.
-    pub image: Option<Arc<Vec<u8>>>,
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ErrorKind {
-    /// No DeepSeek key, or the provider rejected it.
-    NoKey,
-    /// The network or the provider failed: try again.
-    Network,
-    /// Anything else.
-    Other,
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum Note {
-    /// The person pressed Stop.
-    Stopped,
-    /// The engine is shortening the conversation (context almost full).
-    Compacting,
-    Compacted,
-    /// Compaction failed; the turn goes on with the full conversation (the engine retries at the next step).
-    CompactFailed,
-}
-
 /// A message typed while the assistant works: sent after the turn, or now with `steer`.
 #[derive(Clone, Debug)]
 pub struct Queued {
@@ -269,20 +208,6 @@ pub enum KeyState {
     Missing,
     /// `hint`: the last four characters when Heft saw the key, else empty (key from an earlier run or the environment).
     Present { hint: String },
-}
-
-/// What DeepSeek said about the key just saved in the settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum KeyCheck {
-    #[default]
-    None,
-    Checking,
-    /// The key works; the account balance as text ("12.50 USD"), or empty.
-    Ok(String),
-    /// DeepSeek refused the key.
-    Rejected,
-    /// DeepSeek could not be reached; the key is saved but unverified.
-    Offline,
 }
 
 /// The conversation the chat view draws. Cheap to clone (items are shared).

@@ -17,9 +17,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-const WORKER: &str = include_str!("../../../vendor/dsh-engine/worker.js");
-const IMAGE: &[u8] = include_bytes!("../../../vendor/dsh-engine/vfs-image.tar.gz");
-pub const ENGINE_VERSION: &str = include_str!("../../../vendor/dsh-engine/ENGINE_VERSION");
+use dsh_app::bundle::{ENGINE_VERSION, IMAGE, WORKER};
 
 /// The engine boots this long after the hub starts (or at the first command), off the window's way.
 const BOOT_DELAY: Duration = Duration::from_millis(1200);
@@ -88,7 +86,7 @@ pub fn start(inner: &Arc<Inner>) {
         c.claude_model = prefs.claude_model.clone();
         c.codex_model = prefs.codex_model.clone();
         c.api = prefs.api.clone();
-        c.api_models = crate::harness::models::api_cached(provider_key(prefs.api.provider));
+        c.api_models = crate::harness::models::api_cached(crate::harness::app(), provider_key(prefs.api.provider));
         c.detecting = true;
     });
     inner.refresh_status();
@@ -146,7 +144,7 @@ impl Driver {
         // Look for Claude Code and Codex off this thread: a few short commands.
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Detected(crate::harness::detect::detect()));
+            let _ = tx.send(Msg::Detected(crate::harness::detect::detect(crate::harness::app())));
         });
         // Boot a moment after start, or right away when the first command comes.
         match self.rx.recv_timeout(BOOT_DELAY) {
@@ -210,7 +208,7 @@ impl Driver {
             Msg::AgentModels(via, version, list) => {
                 eprintln!("heft-ai: {} model list: {}", via.label(), list.as_ref().map_or("not available".to_string(), |l| format!("{} models", l.len())));
                 if let Some(l) = &list {
-                    crate::harness::models::save(via, &version, l);
+                    crate::harness::models::save(crate::harness::app(), via, &version, l);
                 }
                 self.inner.chat_edit(|c| {
                     c.refreshing.retain(|v| *v != via);
@@ -222,7 +220,7 @@ impl Driver {
             }
             Msg::ApiModels(p, ids) => {
                 if !ids.is_empty() {
-                    crate::harness::models::api_save(provider_key(p), &ids);
+                    crate::harness::models::api_save(crate::harness::app(), provider_key(p), &ids);
                     self.inner.chat_edit(|c| {
                         if c.api.provider == p {
                             c.api_models = ids;
@@ -481,9 +479,9 @@ impl Driver {
             }
             Cmd::Rename(id, title) => {
                 let title = title.trim().to_string();
-                let agent = crate::harness::chats::via(&id).is_some();
+                let agent = dsh_agents::chats::via(crate::harness::app(), &id).is_some();
                 if agent && !title.is_empty() {
-                    crate::harness::chats::rename(&id, &title);
+                    dsh_agents::chats::rename(crate::harness::app(), &id, &title);
                 }
                 if !title.is_empty() && (agent || self.engine().rpc("session/rename", json!({ "request": { "sessionId": id, "title": title } })).wait().is_ok()) {
                     self.inner.chat_edit(|c| {
@@ -595,7 +593,7 @@ impl Driver {
                 let provider_changed = api.provider != self.inner.chat.read().api.provider;
                 self.prefs.api = api.clone();
                 self.prefs.save();
-                let cached = crate::harness::models::api_cached(provider_key(api.provider));
+                let cached = crate::harness::models::api_cached(crate::harness::app(), provider_key(api.provider));
                 self.inner.chat_edit(|c| {
                     c.api = api.clone();
                     c.key_check = KeyCheck::None;
@@ -624,7 +622,7 @@ impl Driver {
         self.inner.chat_edit(|c| c.refreshing.push(via));
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let list = crate::harness::models::fetch(&h);
+            let list = crate::harness::models::fetch(crate::harness::app(), &h);
             let _ = tx.send(Msg::AgentModels(via, h.version.clone(), list));
         });
     }
@@ -730,7 +728,7 @@ impl Driver {
         };
         self.seq += 1;
         let seq = self.seq;
-        let mut red = Reducer::new(self.turn_no, self.budget());
+        let mut red = transcript::reducer(self.turn_no, self.budget());
         let sent = crate::lang::mark(&prompt);
         red.echoes.push(sent.clone());
         let turn = self.engine().ask(&session, &sent);
@@ -936,7 +934,7 @@ impl Driver {
 
     fn open(&mut self, id: &str) {
         self.inner.chat_edit(|c| c.loading = true);
-        let agent = crate::harness::chats::load(id);
+        let agent = dsh_agents::chats::load(crate::harness::app(), id);
         let chat_via = agent.as_ref().map_or(Via::Engine, |a| a.0);
         let events = match agent {
             Some((_, ev)) => Ok(ev),

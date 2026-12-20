@@ -16,6 +16,7 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use dsh_app::{Segment, clip, item_ms, lines, segments};
 use heft_ai::{ChatItem, ChatState, ErrorKind, ItemKind, Note};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -59,71 +60,47 @@ pub fn shown_prompt(text: &str) -> String {
 pub fn build_rows(c: &ChatState, ui: &ChatUi) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let last_turn = c.items.last().map(|i| i.turn);
-    let mut block: Vec<Arc<ChatItem>> = Vec::new();
-    let flush = |rows: &mut Vec<Row>, block: &mut Vec<Arc<ChatItem>>| {
-        if block.is_empty() {
-            return;
-        }
-        let id = block[0].id;
-        let live = c.working && Some(block[0].turn) == last_turn;
-        let open_lines = block.iter().map(|i| i.id).filter(|i| ui.open_lines.contains(i)).collect();
-        let images: Vec<(u64, Arc<Vec<u8>>)> =
-            block.iter().filter_map(|i| if let ItemKind::Tool(t) = &i.kind { t.image.clone().map(|p| (i.id, p)) } else { None }).collect();
-        rows.push(Row::Block { id, items: std::mem::take(block), live, open: ui.open_blocks.contains(&id), details: c.details, open_lines });
-        for (id, png) in images {
-            rows.push(Row::Image { id, png });
-        }
-    };
-    for (ix, it) in c.items.iter().enumerate() {
-        match &it.kind {
-            ItemKind::Thinking { .. } | ItemKind::Tool(_) => block.push(it.clone()),
-            ItemKind::User(text) => {
-                flush(&mut rows, &mut block);
+    for seg in segments(&c.items) {
+        match seg {
+            Segment::Block(block) => {
+                let id = block[0].id;
+                let live = c.working && Some(block[0].turn) == last_turn;
+                let open_lines = block.iter().map(|i| i.id).filter(|i| ui.open_lines.contains(i)).collect();
+                let images: Vec<(u64, Arc<Vec<u8>>)> =
+                    block.iter().filter_map(|i| if let ItemKind::Tool(t) = &i.kind { t.image.clone().map(|p| (i.id, p)) } else { None }).collect();
+                rows.push(Row::Block { id, items: block, live, open: ui.open_blocks.contains(&id), details: c.details, open_lines });
+                for (id, png) in images {
+                    rows.push(Row::Image { id, png });
+                }
+            }
+            Segment::User(ix) => {
+                let it = &c.items[ix];
+                let ItemKind::User(text) = &it.kind else { continue };
                 rows.push(Row::User { id: it.id, text: shown_prompt(text).into() });
             }
-            ItemKind::Text { text, streaming } => {
-                flush(&mut rows, &mut block);
+            Segment::Text(ix) => {
+                let it = &c.items[ix];
+                let ItemKind::Text { text, streaming } = &it.kind else { continue };
                 let Some((state, _)) = ui.texts.get(&it.id) else { continue };
                 // Copy under the last message of a finished turn.
                 let ends_turn = c.items.get(ix + 1).is_none_or(|n| n.turn != it.turn);
                 let done = !*streaming && !(c.working && Some(it.turn) == last_turn);
                 rows.push(Row::Text { id: it.id, state: state.clone(), streaming: *streaming, copy: (ends_turn && done).then(|| text.clone().into()) });
             }
-            ItemKind::Error { kind, text } => {
-                flush(&mut rows, &mut block);
+            Segment::Error(ix) => {
+                let it = &c.items[ix];
+                let ItemKind::Error { kind, text } = &it.kind else { continue };
                 let last = ix + 1 == c.items.len();
                 rows.push(Row::Error { id: it.id, kind: *kind, text: text.clone().into(), last, open: ui.open_errors.contains(&it.id) });
             }
-            ItemKind::Note(n) => {
-                flush(&mut rows, &mut block);
+            Segment::Note(ix) => {
+                let it = &c.items[ix];
+                let ItemKind::Note(n) = &it.kind else { continue };
                 rows.push(Row::Note { id: it.id, note: *n });
             }
         }
     }
-    flush(&mut rows, &mut block);
     rows
-}
-
-/// One line of a block: a thinking item or calls of one tool in one step.
-struct Line {
-    key: u64,
-    items: Vec<Arc<ChatItem>>,
-}
-
-fn lines(items: &[Arc<ChatItem>]) -> Vec<Line> {
-    let mut out: Vec<Line> = Vec::new();
-    for it in items {
-        if let (ItemKind::Tool(t), Some(last)) = (&it.kind, out.last_mut()) {
-            if let ItemKind::Tool(p) = &last.items[0].kind {
-                if p.name == t.name && p.step == t.step {
-                    last.items.push(it.clone());
-                    continue;
-                }
-            }
-        }
-        out.push(Line { key: it.id, items: vec![it.clone()] });
-    }
-    out
 }
 
 fn tool_icon(name: &str) -> Ico {
@@ -147,14 +124,6 @@ fn tool_icon(name: &str) -> Ico {
     }
 }
 
-fn item_ms(i: &ChatItem) -> u64 {
-    match &i.kind {
-        ItemKind::Tool(t) => t.ms.unwrap_or(0),
-        ItemKind::Thinking { ms, .. } => ms.unwrap_or(0),
-        _ => 0,
-    }
-}
-
 fn mono_box(text: String, p: &Pal) -> Div {
     div()
         .w_full()
@@ -170,17 +139,6 @@ fn mono_box(text: String, p: &Pal) -> Div {
         .text_size(px(11.))
         .text_color(p.text2)
         .child(text)
-}
-
-fn clip(s: &str, n: usize) -> String {
-    if s.len() <= n {
-        return s.to_string();
-    }
-    let mut cut = n;
-    while !s.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    format!("{}…", &s[..cut])
 }
 
 fn pretty(v: &serde_json::Value) -> String {

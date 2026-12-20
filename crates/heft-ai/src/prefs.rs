@@ -6,21 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Heft's per-user data folder: %LOCALAPPDATA%\Heft, ~/Library/Application Support/Heft.
-/// HEFT_DATA_DIR overrides it (a fresh profile for tests).
-pub fn data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("HEFT_DATA_DIR") {
-        return PathBuf::from(d);
-    }
-    let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    };
-    base.unwrap_or_else(std::env::temp_dir).join("Heft")
-}
+pub use dsh_app::heft::data_dir;
 
 /// The engine's own store (sessions, settings, the sealed key, bytecode cache).
 pub fn engine_dir() -> PathBuf {

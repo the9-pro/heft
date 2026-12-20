@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Codex as the assistant is now held to Heft's own tools and web search. Recent Codex versions also gave the model a JavaScript tool and a file-patching tool that could open files on the computer, although Heft promised no shell and no file access. Both are switched off now, and a Codex version that cannot be restricted this way is not used.
+- Web searches that Codex runs itself show in the chat with the query and the pages found.
+
 ## 0.1.4
 
 - Fixed a crash when opening a file from the tree on Windows.

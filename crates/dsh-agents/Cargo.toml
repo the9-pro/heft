@@ -1,0 +1,24 @@
+[package]
+name = "dsh-agents"
+description = "Coding agents already on the computer (Claude Code, Codex) as an app's assistant: found, locked down, run headless, given the app's tools over MCP"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# Lowest versions only: other workspaces build this crate with their own lock files.
+[dependencies]
+dsh-qjs = { path = "../dsh-qjs" }
+parking_lot = "0.12.5"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.177"

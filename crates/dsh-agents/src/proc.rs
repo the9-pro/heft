@@ -1,5 +1,5 @@
 //! Child processes of the harness backends: no console window on Windows, and the whole tree of a turn
-//! (the agent, its MCP servers, its helpers) killed together on Stop or when Heft closes: a job object
+//! (the agent, its MCP servers, its helpers) killed together on Stop or when the app closes: a job object
 //! on Windows, a process group on macOS.
 
 use std::io::Read;
@@ -26,7 +26,7 @@ pub fn command(exe: &Path) -> Command {
     // A GUI app on macOS gets a short PATH: an npm-installed agent (`#!/usr/bin/env node`) needs node,
     // so the agent's own folder and the usual install folders go first.
     let mut dirs: Vec<std::path::PathBuf> = exe.parent().map(Path::to_path_buf).into_iter().collect();
-    dirs.extend(super::detect::common_dirs());
+    dirs.extend(crate::detect::common_dirs());
     dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     if let Ok(path) = std::env::join_paths(dirs) {
         c.env("PATH", path);
@@ -34,7 +34,7 @@ pub fn command(exe: &Path) -> Command {
     c
 }
 
-/// Process groups of running turns, killed when Heft exits (macOS: nothing like a job object does it).
+/// Process groups of running turns, killed when the app exits (macOS: nothing like a job object does it).
 #[cfg(unix)]
 static GROUPS: parking_lot::Mutex<Vec<i32>> = parking_lot::Mutex::new(Vec::new());
 
@@ -45,6 +45,19 @@ extern "C" fn kill_groups() {
             unsafe { libc::kill(-p, libc::SIGKILL) };
         }
     }
+}
+
+/// Windows: below normal priority as well (the agent's children inherit the class). Elsewhere nothing.
+pub fn lower(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
 }
 
 /// Run to the end (killed after `timeout`): exit success and stdout. None when it could not start.
@@ -73,7 +86,7 @@ pub fn output(mut cmd: Command, timeout: Duration) -> Option<(bool, String)> {
 }
 
 /// Kills a started process with everything it started. On Windows dropping it does the same (the job
-/// closes), so nothing outlives the turn or Heft.
+/// closes), so nothing outlives the turn or the app.
 pub struct Tree {
     #[cfg(windows)]
     job: isize,
@@ -111,7 +124,7 @@ impl Tree {
         }
     }
 
-    /// The agent exited: its group is no longer Heft's to kill (the id may be reused).
+    /// The agent exited: its group is no longer ours to kill (the id may be reused).
     pub fn done(&self) {
         #[cfg(unix)]
         GROUPS.lock().retain(|p| *p != self.pgid);
@@ -142,6 +155,6 @@ impl Drop for Tree {
             }
         }
         // Unix: no kill here. Once the group is gone its id may be reused by someone else's group; Stop
-        // kills while the turn still runs, and Heft exiting kills the groups still listed (`kill_groups`).
+        // kills while the turn still runs, and the app exiting kills the groups still listed (`kill_groups`).
     }
 }
