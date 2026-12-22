@@ -1,6 +1,7 @@
 //! `web_search` (local RustXNG metasearch, falling back to Bing HTML results) and `web_read`.
 
 use super::common::*;
+use super::web_guard;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -27,7 +28,6 @@ fn private_reason(q: &str) -> Option<String> {
     None
 }
 
-
 fn entities(s: &str) -> String {
     let s = s.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
     // Numeric entities: &#183; &#x27;
@@ -36,7 +36,7 @@ fn entities(s: &str) -> String {
     while let Some(i) = rest.find("&#") {
         out.push_str(&rest[..i]);
         let tail = &rest[i + 2..];
-        let end = tail.find(';').filter(|&e| e <= 8);
+        let end = tail.bytes().take(9).position(|b| b == b';');
         let ch = end.and_then(|e| {
             let n = &tail[..e];
             let v = match n.strip_prefix(['x', 'X']) { Some(h) => u32::from_str_radix(h, 16).ok(), None => n.parse().ok() };
@@ -68,6 +68,8 @@ pub fn strip_html(html: &str) -> String {
     let start = ["<main", "<article"].iter().find_map(|t| lower.find(t)).unwrap_or(0);
     let mut out = String::with_capacity(html.len() / 4);
     let mut i = start;
+    // Elements never closed after this point: looking for their end again and again would take minutes on a hostile page.
+    let mut unclosed: Vec<String> = Vec::new();
     while i < html.len() {
         if html.as_bytes()[i] != b'<' {
             let next = html[i..].find('<').map(|x| i + x).unwrap_or(html.len());
@@ -79,8 +81,11 @@ pub fn strip_html(html: &str) -> String {
         let close = rest.find('>').map(|e| e + 1).unwrap_or(rest.len());
         let name: String = rest[1..close.max(1)].trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
         let opening = !rest[1..].starts_with('/');
-        let end = if opening && SKIP.contains(&name.as_str()) {
-            rest.find(&format!("</{name}>")).map(|e| e + name.len() + 3).unwrap_or(close)
+        let end = if opening && SKIP.contains(&name.as_str()) && !unclosed.contains(&name) {
+            rest.find(&format!("</{name}>")).map(|e| e + name.len() + 3).unwrap_or_else(|| {
+                unclosed.push(name.clone());
+                close
+            })
         } else {
             close
         };
@@ -133,7 +138,6 @@ fn bing(q: &str) -> Result<Vec<Value>, String> {
     Ok(rows)
 }
 
-
 pub fn search(a: &Value) -> Res {
     let q = s(a, "query").ok_or("query is required")?;
     if let Some(r) = private_reason(q) {
@@ -147,6 +151,7 @@ pub fn search(a: &Value) -> Res {
     if rows.is_empty() {
         return Err("No results (or the search engines refused). Try other words, names only, or continue without web search.".into());
     }
+    web_guard::remember(rows.iter().filter_map(|r| r["url"].as_str()));
     let n = rows.len();
     Ok(Value::Object(envelope(n, rows, "If titles do not match the question, ignore the results. Otherwise read the best page with web_read(url) and cite it as source_url in flag.")))
 }
@@ -169,53 +174,35 @@ fn join_url(base: &str, to: &str) -> String {
     format!("{prefix}{to}")
 }
 
-/// The URL's host resolves only to public addresses.
-fn public_host(url: &str) -> Result<(), String> {
-    use std::net::{IpAddr, ToSocketAddrs};
-    let rest = url.split_once("://").map_or(url, |r| r.1);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let hostport = authority.rsplit_once('@').map_or(authority, |r| r.1);
-    let (host, port) = match hostport.strip_prefix('[') {
-        Some(v6) => {
-            let (h, p) = v6.split_once(']').unwrap_or((v6, ""));
-            (h.to_string(), p.trim_start_matches(':').parse().unwrap_or(80))
-        }
-        None => match hostport.rsplit_once(':') {
-            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => (h.to_string(), p.parse().unwrap_or(80)),
-            _ => (hostport.to_string(), 80u16),
-        },
-    };
-    let addrs: Vec<IpAddr> = (host.as_str(), port).to_socket_addrs().map_err(|e| format!("fetch failed: {e}"))?.map(|a| a.ip()).collect();
-    let private = |ip: &IpAddr| match ip {
-        IpAddr::V4(v) => {
-            let o = v.octets();
-            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
-        }
-        IpAddr::V6(v) => {
-            let s = v.segments();
-            v.is_loopback() || v.is_unspecified() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
-                || v.to_ipv4_mapped().is_some_and(|m| m.is_loopback() || m.is_private() || m.is_link_local() || m.is_unspecified())
-        }
-    };
-    if addrs.is_empty() || addrs.iter().any(private) {
-        return Err("Only public web pages: this address is on this computer or the local network.".into());
-    }
-    Ok(())
+/// Addresses a page links to.
+fn links(url: &str, html: &str) -> Vec<String> {
+    html.split("href=").skip(1).take(500).filter_map(|h| {
+        let quote = h.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let to = entities(h[1..].split(quote).next()?);
+        let relative = !to.contains(':') && !to.starts_with('#') && !to.is_empty();
+        (relative || to.starts_with("http://") || to.starts_with("https://")).then(|| join_url(url, &to))
+    }).collect()
 }
 
-pub fn read(a: &Value) -> Res {
+pub fn read(inner: &crate::hub::Inner, a: &Value) -> Res {
     let url = s(a, "url").ok_or("url is required")?;
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Only http(s) URLs.".into());
     }
+    // An address made up on the way (by a file name or a page that talks the model into it) could carry
+    // names from the disk to its owner; one that came from outside cannot.
+    let known = web_guard::known(inner, url);
     // Redirects followed by hand: every hop must be a public address (no loopback, LAN or link-local:
     // a page or a file name must not steer the model into the computer's own services).
-    let no_redirects: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).max_redirects(0).build().into();
+    let agent = web_guard::public_agent(Duration::from_secs(10));
     let mut url = url.to_string();
     let mut hops = 0;
     let mut resp = loop {
-        public_host(&url)?;
-        let r = no_redirects.get(&url).header("User-Agent", UA).call().map_err(|e| format!("fetch failed: {e}"))?;
+        if !known && !web_guard::reference_site(&url) {
+            return Err("web_read opens only addresses from web_search results, from pages already read, or given by the person. Find the page with web_search first.".into());
+        }
+        web_guard::check_behind_proxy(&agent, &url)?;
+        let r = agent.get(&url).header("User-Agent", UA).call().map_err(|e| format!("fetch failed: {e}"))?;
         let to = r.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string);
         match to.filter(|_| r.status().is_redirection()) {
             Some(to) if hops < 5 => {
@@ -233,6 +220,7 @@ pub fn read(a: &Value) -> Res {
         return Err(format!("Not a text page ({ctype})."));
     }
     let body = resp.body_mut().with_config().limit(4 << 20).lossy_utf8(true).read_to_string().map_err(|e| format!("fetch failed: {e}"))?;
+    web_guard::remember(links(url, &body).iter().map(String::as_str));
     let title = between(&body, "<title>", "</title>").map(|x| entities(x.0.trim())).unwrap_or_default();
     let text = if ctype.contains("html") || body.trim_start().starts_with('<') { strip_html(&body) } else { body };
     let total = text.chars().count();

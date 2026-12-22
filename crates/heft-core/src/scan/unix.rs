@@ -1,6 +1,7 @@
 //! Generic unix backend: readdir plus lstat per entry (std does fstatat).
 //! Allocated size is st_blocks * 512.
 
+use super::links::NO_ID;
 use super::prof::ListerProf;
 use super::{Ctx, Listing};
 use crate::NodeKind;
@@ -55,9 +56,8 @@ impl Lister {
                 let child = enter.then(|| entry.path().into_os_string().into_vec());
                 out.push(name_off, NodeKind::Dir, 0, 0, m.mtime(), !enter, child);
             } else if ft.is_file() {
-                let counted = m.nlink() <= 1 || ctx.first_link(m.dev(), m.ino());
-                let (size, alloc) = if counted { (m.len(), m.blocks() * 512) } else { (0, 0) };
-                out.push(name_off, NodeKind::File, size, alloc, m.mtime(), false, None);
+                let id = if m.nlink() > 1 { (m.dev(), m.ino()) } else { NO_ID };
+                out.push_file(name_off, m.len(), m.blocks() * 512, m.mtime(), id);
             } else if ft.is_symlink() {
                 out.push(name_off, NodeKind::Symlink, 0, 0, m.mtime(), false, None);
             } else {

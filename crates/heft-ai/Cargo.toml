@@ -17,7 +17,8 @@ parking_lot = "0.12.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
 rusqlite = { version = "0.41.1", features = ["bundled", "hooks"] }
-ureq = "3.5.1"
+# Exact: tools/web.rs plugs into ureq's resolver, which is outside its version promises.
+ureq = "=3.5.1"
 base64 = "0.22.1"
 
 [target.'cfg(windows)'.dependencies]

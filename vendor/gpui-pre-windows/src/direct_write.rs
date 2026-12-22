@@ -181,6 +181,8 @@ impl PlatformTextSystem for DirectWriteTextSystem {
             .log_err()
             .unwrap_or(LineLayout {
                 font_size,
+                // heft: rtl. Callers index the text by the layout's length.
+                len: text.len(),
                 ..Default::default()
             })
     }
@@ -431,6 +433,7 @@ impl DirectWriteState {
         let mut run_offset = 0;
         let mut text_offset = 0;
         let mut segment_runs = SmallVec::<[FontRun; 4]>::new();
+        let mut segments = Vec::new();
         for segment in text.split_inclusive(is_line_separator) {
             segment_runs.clear();
             let mut remaining_bytes = segment.len();
@@ -455,6 +458,14 @@ impl DirectWriteState {
 
             let segment_layout =
                 self.layout_line_without_separators(components, segment, font_size, &segment_runs)?;
+            segments.push((text_offset, segment_layout));
+            text_offset += segment.len();
+        }
+        // heft: rtl. The first segment of a right-to-left paragraph is its rightmost one.
+        if text_starts_rtl(text) {
+            segments.reverse();
+        }
+        for (text_offset, segment_layout) in segments {
             for mut run in segment_layout.runs {
                 for glyph in &mut run.glyphs {
                     glyph.index += text_offset;
@@ -471,7 +482,6 @@ impl DirectWriteState {
             layout.width += segment_layout.width;
             layout.ascent = layout.ascent.max(segment_layout.ascent);
             layout.descent = layout.descent.max(segment_layout.descent);
-            text_offset += segment.len();
         }
         Ok(layout)
     }
@@ -547,7 +557,15 @@ impl DirectWriteState {
             let (ascent, descent) = {
                 let mut first_metrics = [DWRITE_LINE_METRICS::default(); 4];
                 let mut line_count = 0u32;
-                text_layout.GetLineMetrics(Some(&mut first_metrics), &mut line_count)?;
+                // heft: rtl. More lines than fit here is an error too; only the first one is needed.
+                if text_layout
+                    .GetLineMetrics(Some(&mut first_metrics), &mut line_count)
+                    .is_err()
+                {
+                    let mut all = vec![DWRITE_LINE_METRICS::default(); line_count.max(1) as usize];
+                    text_layout.GetLineMetrics(Some(&mut all), &mut line_count)?;
+                    first_metrics[0] = all[0];
+                }
                 (
                     px(first_metrics[0].baseline),
                     px(first_metrics[0].height - first_metrics[0].baseline),
@@ -1876,8 +1894,12 @@ fn is_color_glyph(
 
 const DEFAULT_LOCALE_NAME: PCWSTR = windows::core::w!("en-US");
 
+// heft: rtl. DirectWrite breaks the line at VT, FF, CR and NEL as well.
 fn is_line_separator(character: char) -> bool {
-    matches!(character, '\u{2028}' | '\u{2029}')
+    matches!(
+        character,
+        '\u{2028}' | '\u{2029}' | '\u{B}' | '\u{C}' | '\r' | '\u{85}'
+    )
 }
 
 #[cfg(test)]

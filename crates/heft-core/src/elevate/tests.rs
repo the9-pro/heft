@@ -234,7 +234,7 @@ fn helper_end_to_end() {
         assert_eq!(scan2.tree().read().get(find(&scan2, &denied.join("secret.bin"))).size, 10);
     }
 
-    // Delete through the helper, and the fallback of platform::delete_permanently.
+    // Delete through the helper.
     client::delete(&root.join("open/x/a.bin"), false).unwrap();
     assert!(!root.join("open/x/a.bin").exists());
     assert!(client::delete(&root.join("open/x/a.bin"), false).is_err());

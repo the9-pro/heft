@@ -32,7 +32,7 @@ fn input(this: &WeakEntity<HeftApp>, cx: &mut Cx, f: impl FnOnce((f32, f32), f32
     let _ = cx.update(|window, cx| {
         let (size, tm) = {
             let a = app.read(cx);
-            (a.win_size, a.settings.treemap_height)
+            (a.win_size, a.map_h())
         };
         f(size, tm, window, cx);
     });
@@ -132,8 +132,8 @@ async fn run_round(this: &WeakEntity<HeftApp>, cx: &mut Cx, round: usize) {
     for _ in 0..5 {
         with(this, cx, |app, _, cx| {
             if let Some(r) = app.rows.iter().find(|r| r.expandable && !r.expanded) {
-                let id = r.id;
-                app.toggle(id, cx);
+                let row = *r;
+                app.toggle(row, cx);
             }
         });
         wait(cx, 150).await;
@@ -171,7 +171,7 @@ async fn run_round(this: &WeakEntity<HeftApp>, cx: &mut Cx, round: usize) {
     wait(cx, 100).await;
 
     perf::phase("mode");
-    for m in [Mode::Allocated, Mode::Files, Mode::Percent, Mode::Size] {
+    for m in [Mode::Allocated, Mode::Files, Mode::Size] {
         with(this, cx, |app, _, cx| app.set_mode(m, cx));
         wait(cx, 150).await;
     }

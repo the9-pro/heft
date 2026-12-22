@@ -10,14 +10,19 @@
 
 use crate::tree::Tree;
 use crate::{NodeId, NodeKind, Progress, ScanOptions};
-use parking_lot::RwLock;
+use links::{Dup, NO_ID};
+pub(crate) use listing::{Listing, guard_listing};
+use parking_lot::{Mutex, RwLock};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod links;
+mod listing;
 mod prof;
+mod settle;
 mod worker;
 
 #[cfg(windows)]
@@ -47,66 +52,7 @@ pub(crate) fn test_path() -> NativePath {
     backend::root_path(std::path::Path::new("x"))
 }
 
-/// One entry of a directory listing, before it goes into the tree.
-pub(crate) struct Entry {
-    pub name_off: u32,
-    pub name_len: u16,
-    pub kind: NodeKind,
-    /// Directory not entered because it is a mount point, junction or the like.
-    pub boundary: bool,
-    /// Directory queued for listing.
-    pub enter: bool,
-    pub size: u64,
-    pub allocated: u64,
-    pub mtime: u32,
-}
-
-/// Result of listing one directory.
 #[derive(Default)]
-pub(crate) struct Listing {
-    pub entries: Vec<Entry>,
-    pub names: String,
-    /// (entry index, native path) of subdirectories to list next.
-    pub subdirs: Vec<(u32, NativePath)>,
-    pub error: bool,
-    /// The directory turned out to be on another filesystem once it was
-    /// opened and was not listed.
-    pub boundary: bool,
-}
-
-impl Listing {
-    /// Start an entry whose name the backend appends to `names` right after.
-    pub fn name_start(&self) -> u32 {
-        self.names.len() as u32
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn push(&mut self, name_off: u32, kind: NodeKind, size: u64, allocated: u64, mtime: i64, boundary: bool, enter: Option<NativePath>) {
-        let mut name_len = self.names.len() - name_off as usize;
-        if name_len > u16::MAX as usize {
-            // Cannot occur on real filesystems; cut at a char boundary.
-            name_len = u16::MAX as usize;
-            while !self.names.is_char_boundary(name_off as usize + name_len) {
-                name_len -= 1;
-            }
-        }
-        let entered = enter.is_some();
-        if let Some(p) = enter {
-            self.subdirs.push((self.entries.len() as u32, p));
-        }
-        self.entries.push(Entry {
-            name_off,
-            name_len: name_len as u16,
-            kind,
-            boundary,
-            enter: entered,
-            size,
-            allocated,
-            mtime: mtime.clamp(0, u32::MAX as i64) as u32,
-        });
-    }
-}
-
 pub(crate) struct Shared {
     pub files: AtomicU64,
     pub dirs: AtomicU64,
@@ -115,10 +61,33 @@ pub(crate) struct Shared {
     pub errors: AtomicU64,
     pub finished: AtomicBool,
     pub cancelled: AtomicBool,
+    /// A listing thread died: what it held will never reach the tree.
+    pub broken: AtomicBool,
     pub elapsed_ms: AtomicU64,
+    /// Unix milliseconds of the end of the scan: `Instant` stands still while a laptop sleeps, so
+    /// this cannot be worked out later.
+    pub ended_ms: AtomicU64,
+    /// When the pass that reads denied directories again began. `finished`
+    /// changes together with it, under this lock.
+    pub pass: Mutex<Option<Instant>>,
+    /// See `Progress::system_volumes`.
+    pub system_volumes: AtomicU64,
     /// core-elevate: the scan was served by the MFT backend.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub mft: AtomicBool,
+}
+
+/// Held by a listing thread. When the thread panics, the scan ends as a
+/// stopped one: the others would wait for its share of the work for ever.
+pub(crate) struct StopOnPanic<'a>(pub &'a Shared);
+
+impl Drop for StopOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.broken.store(true, Ordering::Relaxed);
+            self.0.cancelled.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Scan state shared by the workers.
@@ -137,8 +106,11 @@ pub(crate) struct Ctx {
     /// Found out on the scan thread (it asks the volume), before any worker starts.
     #[cfg(windows)]
     local_ntfs: AtomicBool,
-    /// Files with several hard links that were counted already.
-    pub links: links::Links,
+    /// DFS links entered so far, on a network root.
+    #[cfg(windows)]
+    dfs: Mutex<Vec<Vec<u16>>>,
+    /// Where every file was seen first.
+    links: links::Links,
     /// Next free node id; the root is 0.
     next_id: AtomicU32,
     pub prof: prof::ProfTotals,
@@ -150,10 +122,37 @@ impl Ctx {
         self.shared.cancelled.load(Ordering::Relaxed)
     }
 
-    /// True the first time a multiply linked file (device, inode) is seen.
-    #[cfg_attr(windows, allow(dead_code))]
-    pub fn first_link(&self, dev: u64, ino: u64) -> bool {
-        self.links.first_sparse(dev, ino)
+    /// A listing got its node ids (`first` is entry 0): files seen before
+    /// under another name count 0 bytes here. `settle::links` decides in the
+    /// end which name has the size.
+    pub(crate) fn claim_links(&self, first: u32, l: &mut Listing) {
+        let dense = self.dense_ids();
+        let mut dups = Vec::new();
+        for (i, e) in l.entries.iter_mut().enumerate().filter(|(_, e)| e.id != NO_ID) {
+            let node = first + i as u32;
+            if let Some(first) = self.links.claim(e.id, dense, node) {
+                dups.push(Dup { id: e.id, first, node, size: e.size, allocated: e.allocated });
+                (e.size, e.allocated) = (0, 0);
+            }
+        }
+        if !dups.is_empty() {
+            self.prof.dup_links.fetch_add(dups.len() as u64, Ordering::Relaxed);
+            self.prof.dup_bytes.fetch_add(dups.iter().map(|d| d.allocated).sum(), Ordering::Relaxed);
+            self.links.add_dups(dups);
+        }
+    }
+
+    /// Files with several names seen since the last call get their size at one fixed name.
+    pub(crate) fn settle_links(&self, tree: &RwLock<Tree>) {
+        settle::links(self, tree);
+    }
+
+    /// File ids are MFT record numbers.
+    fn dense_ids(&self) -> bool {
+        #[cfg(windows)]
+        return self.local_ntfs();
+        #[cfg(not(windows))]
+        false
     }
 
     #[cfg(windows)]
@@ -161,21 +160,33 @@ impl Ctx {
         self.local_ntfs.load(Ordering::Relaxed)
     }
 
-    /// The same scan with an empty hard-link set, for listing directories a
-    /// second time: their files are in the scan's own set already and would
-    /// all count as repeated links. Ids are still reserved from the original.
+    fn new(shared: Arc<Shared>, root: NativePath, next_id: u32, threads: usize) -> Ctx {
+        Ctx {
+            shared,
+            root,
+            cross_filesystems: false,
+            root_is_slash: false,
+            #[cfg(windows)]
+            local_ntfs: AtomicBool::new(false),
+            #[cfg(windows)]
+            dfs: Mutex::new(Vec::new()),
+            links: links::Links::new(),
+            next_id: AtomicU32::new(next_id),
+            prof: prof::ProfTotals::default(),
+            threads,
+        }
+    }
+
+    /// The same scan without what was seen so far, for listing directories a
+    /// second time: linked directories below them (macOS) would be taken for
+    /// repeated ones. Node ids and files are still claimed at the original.
     pub(crate) fn fork(&self) -> Ctx {
         Ctx {
-            shared: self.shared.clone(),
-            root: self.root.clone(),
             cross_filesystems: self.cross_filesystems,
             root_is_slash: self.root_is_slash,
             #[cfg(windows)]
             local_ntfs: AtomicBool::new(self.local_ntfs()),
-            links: links::Links::new(),
-            next_id: AtomicU32::new(0),
-            prof: prof::ProfTotals::default(),
-            threads: self.threads,
+            ..Ctx::new(self.shared.clone(), self.root.clone(), 0, self.threads)
         }
     }
 
@@ -183,27 +194,7 @@ impl Ctx {
     /// elevated helper (`root` anchors opens by file id) and for tests.
     #[cfg(windows)]
     pub(crate) fn detached(root: NativePath, local_ntfs: bool) -> Ctx {
-        Ctx {
-            shared: Arc::new(Shared {
-                files: AtomicU64::new(0),
-                dirs: AtomicU64::new(0),
-                bytes: AtomicU64::new(0),
-                allocated: AtomicU64::new(0),
-                errors: AtomicU64::new(0),
-                finished: AtomicBool::new(false),
-                cancelled: AtomicBool::new(false),
-                elapsed_ms: AtomicU64::new(0),
-                mft: AtomicBool::new(false),
-            }),
-            root,
-            cross_filesystems: false,
-            root_is_slash: false,
-            local_ntfs: AtomicBool::new(local_ntfs),
-            links: links::Links::new(),
-            next_id: AtomicU32::new(1),
-            prof: prof::ProfTotals::default(),
-            threads: 1,
-        }
+        Ctx { local_ntfs: AtomicBool::new(local_ntfs), ..Ctx::new(Arc::default(), root, 1, 1) }
     }
 
     /// Reserve `n` consecutive node ids for the children of one directory.
@@ -226,6 +217,28 @@ fn default_threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, backend::MAX_THREADS)
 }
 
+/// List the whole tree on `threads` threads, this one included, so a thread
+/// that cannot be started only makes the scan slower.
+fn walk(threads: usize, ctx: &Ctx, queue: &worker::Queue, tree: &RwLock<Tree>) {
+    std::thread::scope(|s| {
+        for i in 1..threads {
+            let _ = std::thread::Builder::new().name(format!("heft-scan-{i}")).spawn_scoped(s, move || worker::run(i, ctx, queue, tree));
+        }
+        if threads > 0 {
+            worker::run(0, ctx, queue, tree);
+        }
+    });
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn system_volumes(ctx: &Ctx) -> u64 {
+    #[cfg(target_os = "macos")]
+    if ctx.root_is_slash {
+        return backend::system_volumes_used();
+    }
+    0
+}
+
 impl Scan {
     /// Start scanning `root` on background threads and return at once. Does
     /// no filesystem I/O on the calling thread: a sleeping disk or a dead
@@ -233,30 +246,12 @@ impl Scan {
     pub fn start(root: impl Into<PathBuf>, options: ScanOptions) -> Scan {
         let root: PathBuf = root.into();
         let tree = Arc::new(RwLock::new(Tree::new(root.clone())));
-        let shared = Arc::new(Shared {
-            files: AtomicU64::new(0),
-            dirs: AtomicU64::new(0),
-            bytes: AtomicU64::new(0),
-            allocated: AtomicU64::new(0),
-            errors: AtomicU64::new(0),
-            finished: AtomicBool::new(false),
-            cancelled: AtomicBool::new(false),
-            elapsed_ms: AtomicU64::new(0),
-            mft: AtomicBool::new(false),
-        });
         let started = Instant::now();
         let threads = options.threads.unwrap_or_else(default_threads).max(1);
         let ctx = Arc::new(Ctx {
-            shared,
-            root: backend::root_path(&root),
             cross_filesystems: options.cross_filesystems,
             root_is_slash: root.as_os_str() == "/",
-            #[cfg(windows)]
-            local_ntfs: AtomicBool::new(false),
-            links: links::Links::new(),
-            next_id: AtomicU32::new(1),
-            prof: prof::ProfTotals::default(),
-            threads,
+            ..Ctx::new(Arc::default(), backend::root_path(&root), 1, threads)
         });
         let queue = Arc::new(worker::Queue::new(threads, worker::Job { dir: NodeId(0), path: backend::root_path(&root) }));
         let (t, c) = (tree.clone(), ctx.clone());
@@ -265,25 +260,29 @@ impl Scan {
         std::thread::Builder::new()
             .name("heft-scan".into())
             .spawn(move || {
-                #[cfg(windows)]
-                c.local_ntfs.store(backend::local_ntfs(&volume_root), Ordering::Relaxed);
-                // core-elevate hook: read the MFT instead of walking when that is possible.
-                #[cfg(windows)]
-                let threads = if ntfs_mft::try_scan(&c, &t) { 0 } else { threads };
-                std::thread::scope(|s| {
-                    for i in 0..threads {
-                        let (ctx, queue, t) = (&c, &queue, &t);
-                        std::thread::Builder::new()
-                            .name(format!("heft-scan-{i}"))
-                            .spawn_scoped(s, move || worker::run(i, ctx, queue, t))
-                            .expect("spawn scan worker");
-                    }
-                });
                 let s = &c.shared;
+                let done = catch_unwind(AssertUnwindSafe(|| {
+                    #[cfg(windows)]
+                    c.local_ntfs.store(backend::local_ntfs(&volume_root), Ordering::Relaxed);
+                    // core-elevate hook: read the MFT instead of walking when that is possible.
+                    #[cfg(windows)]
+                    let threads = if ntfs_mft::try_scan(&c, &t) { 0 } else { threads };
+                    walk(threads, &c, &queue, &t);
+                    c.settle_links(&t);
+                    #[cfg(windows)]
+                    settle::open_files(&c, &t);
+                    s.system_volumes.store(system_volumes(&c), Ordering::Relaxed);
+                }));
+                if done.is_err() {
+                    // Incomplete, so it must not pass for a finished scan.
+                    s.cancelled.store(true, Ordering::Relaxed);
+                }
                 if s.cancelled.load(Ordering::Relaxed) {
                     Tree::mark_unlisted(&t);
                 }
                 s.elapsed_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+                let ended = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+                s.ended_ms.store(ended, Ordering::Relaxed);
                 s.finished.store(true, Ordering::Release);
                 t.write().generation += 1;
             })
@@ -305,22 +304,18 @@ impl Scan {
             allocated: AtomicU64::new(r.allocated),
             errors: AtomicU64::new(meta.errors),
             finished: AtomicBool::new(true),
-            cancelled: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(meta.scan_ms),
-            mft: AtomicBool::new(false),
+            ended_ms: AtomicU64::new(meta.taken.saturating_mul(1000)),
+            ..Default::default()
         });
-        let ctx = Arc::new(Ctx {
-            shared,
-            root: backend::root_path(&root),
-            cross_filesystems: false,
+        let ctx = Ctx {
             root_is_slash: root.as_os_str() == "/",
             #[cfg(windows)]
             local_ntfs: AtomicBool::new(backend::local_ntfs(&root)),
-            links: links::Links::new(),
-            next_id: AtomicU32::new(tree.len() as u32),
-            prof: prof::ProfTotals::default(),
-            threads: default_threads(),
-        });
+            ..Ctx::new(shared, backend::root_path(&root), tree.len() as u32, default_threads())
+        };
+        ctx.shared.system_volumes.store(system_volumes(&ctx), Ordering::Relaxed);
+        let ctx = Arc::new(ctx);
         Scan { tree: Arc::new(RwLock::new(tree)), ctx, root, started: Instant::now() }
     }
 
@@ -344,17 +339,21 @@ impl Scan {
 
     pub fn progress(&self) -> Progress {
         let s = &self.ctx.shared;
+        // Under the lock, so the end of a second pass is seen as a whole.
+        let pass = s.pass.lock();
         let finished = s.finished.load(Ordering::Acquire);
+        let listed = Duration::from_millis(s.elapsed_ms.load(Ordering::Relaxed));
         Progress {
             files: s.files.load(Ordering::Relaxed),
             dirs: s.dirs.load(Ordering::Relaxed),
             bytes: s.bytes.load(Ordering::Relaxed),
             allocated: s.allocated.load(Ordering::Relaxed),
             errors: s.errors.load(Ordering::Relaxed),
-            elapsed: if finished {
-                Duration::from_millis(s.elapsed_ms.load(Ordering::Relaxed))
-            } else {
-                self.started.elapsed()
+            system_volumes: s.system_volumes.load(Ordering::Relaxed),
+            elapsed: match *pass {
+                Some(since) => listed + since.elapsed(),
+                None if finished => listed,
+                None => self.started.elapsed(),
             },
             finished,
             cancelled: s.cancelled.load(Ordering::Relaxed),
@@ -363,6 +362,11 @@ impl Scan {
 
     pub fn is_finished(&self) -> bool {
         self.ctx.shared.finished.load(Ordering::Acquire)
+    }
+
+    /// When the finished scan ended.
+    pub fn ended(&self) -> SystemTime {
+        UNIX_EPOCH + Duration::from_millis(self.ctx.shared.ended_ms.load(Ordering::Relaxed))
     }
 
     /// Ask the scan to stop. The tree keeps what was found so far.

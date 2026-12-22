@@ -3,9 +3,9 @@
 
 use crate::ai::{Tone, verdict_label};
 use crate::ai_panel::{dot, section_title, size_text, text_btn};
-use crate::app::{HeftApp, P_AI, P_HOVER};
-use crate::i18n::t;
-use crate::theme::Pal;
+use crate::app::{HeftApp, P_AI, P_HOVER, P_TOOLBAR};
+use crate::i18n::{t, t_os};
+use crate::theme::{Pal, font_family, tabular};
 use gpui_kit::assets::IconName as Ico;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -29,9 +29,18 @@ fn checkbox(id: u64, on: bool, p: &Pal) -> Stateful<Div> {
         .when(on, |d| d.child(Icon::new(Ico::Check).size_3().text_color(fg)))
 }
 
-fn domain(url: &str) -> String {
-    let rest = url.split("://").nth(1).unwrap_or(url);
-    rest.split('/').next().unwrap_or(rest).trim_start_matches("www.").to_string()
+/// Does the reason of a card take more than the two lines shown of it? Wrapped the way the text element does.
+fn long_reason(text: &str, width: f32, cx: &App) -> bool {
+    let font = Font { features: tabular(), ..font(font_family()) };
+    let mut wrapper = cx.text_system().line_wrapper(font, px(12.));
+    text.trim_end().lines().map(|l| 1 + wrapper.wrap_line(&[LineFragment::text(l)], px(width), IndentAdjustment::NoIndent).count()).sum::<usize>() > 2
+}
+
+/// Opens a web page the model named; anything else is ignored (`heft_ai::web_host`).
+pub fn open_web(url: &str, cx: &mut App) {
+    if heft_ai::web_host(url).is_some() {
+        cx.open_url(url);
+    }
 }
 
 impl HeftApp {
@@ -44,7 +53,8 @@ impl HeftApp {
                 continue;
             }
             list.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-            let sum: u64 = list.iter().map(|s| s.bytes).sum();
+            // Folders in several cards once.
+            let sum = st.reclaimable(v);
             let keep = v == Verdict::Keep;
             let open = !keep || self.ai.keep_open;
             let title = if keep { t("ai-group-keep") } else { verdict_label(v) };
@@ -77,7 +87,52 @@ impl HeftApp {
                 }
             }
         }
-        el
+        el.children(self.ai_hidden(p, cx))
+    }
+
+    /// The groups the person hid: a quiet line, opened to bring one back.
+    fn ai_hidden(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
+        let st = self.ai.st.clone();
+        let list: Vec<&Suggestion> = st.suggestions.iter().filter(|s| s.dismissed).collect();
+        if list.is_empty() {
+            return None;
+        }
+        let (open, hover) = (self.ai.hidden_open, p.hover);
+        let mut el = v_flex().gap(px(2.)).child(
+            h_flex()
+                .id("ai-hidden")
+                .pt(px(10.))
+                .px(px(4.))
+                .gap_2()
+                .rounded(px(4.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .child(section_title(t("ai-group-hidden"), p))
+                .child(div().text_size(px(11.)).text_color(p.text3).child(format!("{}", list.len())))
+                .child(div().flex_1())
+                .child(Icon::new(if open { Ico::ChevronDown } else { Ico::ChevronRight }).size_3().text_color(p.text3))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ai.hidden_open = !this.ai.hidden_open;
+                    this.touch(P_AI, cx);
+                })),
+        );
+        for s in list.into_iter().filter(|_| open) {
+            let id = s.id;
+            el = el.child(
+                h_flex()
+                    .px(px(4.))
+                    .py(px(4.))
+                    .gap_2()
+                    .text_size(px(12.))
+                    .child(div().flex_1().min_w_0().truncate().child(s.title.clone()))
+                    .child(div().flex_none().text_color(p.text3).child(size_text(s.bytes)))
+                    .child(text_btn(("ai-unhide", id), t("ai-card-restore"), p).flex_none().on_click(cx.listener(move |this, _, _, cx| {
+                        this.ai.hub.restore_suggestion(id);
+                        this.touch(P_AI | P_TOOLBAR, cx);
+                    }))),
+            );
+        }
+        Some(el)
     }
 
     fn ai_card(&mut self, s: &Suggestion, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -88,7 +143,10 @@ impl HeftApp {
         let shown = self.ai.show == Some(id);
         let reason_open = self.ai.open_reason.contains(&id);
         let paths_open = self.ai.open_paths.contains(&id);
-        let removable = s.verdict != Verdict::Keep;
+        // What is in the bin is freed by emptying it, not by moving it there once more.
+        let bin = s.paths.iter().any(|p| crate::removal::in_bin(p));
+        let removable = s.verdict != Verdict::Keep && !bin;
+        let going = s.paths.iter().any(|p| self.removal.holds(p));
         let mut top = h_flex().gap(px(9.)).items_start();
         if removable {
             top = top.child(checkbox(id, on, p).on_click(cx.listener(move |this, _, _, cx| {
@@ -115,6 +173,7 @@ impl HeftApp {
         let n = s.paths.len();
         let folders = if n == 1 {
             let name = s.paths[0].file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| s.paths[0].display().to_string());
+            let name = crate::i18n::shown(&name);
             let path = s.paths[0].clone();
             text_btn(("ai-one", id), &name, p).truncate().on_click(cx.listener(move |this, _, _, cx| this.ai_reveal(&path, cx)))
         } else {
@@ -136,22 +195,26 @@ impl HeftApp {
         let indent = if removable { 25. } else { 0. };
         let mut body = v_flex().pl(px(indent)).gap(px(5.));
         if !s.reason.is_empty() {
+            // Inside the borders and paddings of the panel, the list and the card.
+            let long = long_reason(&s.reason, self.ai_w() - 46. - indent, cx);
+            let flip = cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if !this.ai.open_reason.remove(&id) {
+                    this.ai.open_reason.insert(id);
+                }
+                this.touch(P_AI, cx);
+            });
             body = body.child(
-                div()
+                v_flex()
                     .id(("ai-reason", id))
                     .text_size(px(12.))
                     .line_height(px(17.))
                     .text_color(p.text2)
-                    .cursor_pointer()
-                    .when(!reason_open, |d| d.line_clamp(2))
                     .when(crate::i18n::rtl(), |d| d.text_right())
-                    .child(s.reason.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.ai.open_reason.remove(&id) {
-                            this.ai.open_reason.insert(id);
-                        }
-                        this.touch(P_AI, cx);
-                    })),
+                    .child(div().when(!reason_open, |d| d.line_clamp(2).text_ellipsis()).child(s.reason.clone()))
+                    .when(long, |d| {
+                        let label = if reason_open { t("ai-card-less") } else { t("ai-card-read-more") };
+                        d.cursor_pointer().on_click(flip).child(div().text_size(px(11.)).text_color(p.accent).child(label))
+                    }),
             );
         }
         if !s.consequence.is_empty() {
@@ -163,6 +226,17 @@ impl HeftApp {
                     .when(crate::i18n::rtl(), |d| d.text_right())
                     .child(div().text_size(px(11.)).text_color(p.text3).child(t("ai-card-after")))
                     .child(s.consequence.clone()),
+            );
+        }
+        if bin && s.verdict != Verdict::Keep {
+            body = body.child(
+                h_flex()
+                    .gap_2()
+                    .items_start()
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .child(div().flex_1().min_w_0().text_color(p.text2).child(t_os("ai-bin-hint", "ai-bin-hint-mac")))
+                    .child(text_btn(("ai-bin", id), t_os("remove-bin-open", "remove-bin-open-mac"), p).flex_none().on_click(|_, _, _| crate::removal::open_bin())),
             );
         }
         if paths_open && n > 1 {
@@ -178,7 +252,7 @@ impl HeftApp {
                 .unwrap_or_default();
             for (i, path) in s.paths.iter().take(SHOWN).enumerate() {
                 let path = path.clone();
-                let text = path.strip_prefix(&root).unwrap_or(&path).display().to_string();
+                let text = crate::i18n::shown(&path.strip_prefix(&root).unwrap_or(&path).display().to_string()).into_owned();
                 // The end of a path tells more than its start.
                 let len = text.chars().count();
                 let text = if len > 44 { format!("…{}", text.chars().skip(len - 43).collect::<String>()) } else { text };
@@ -202,7 +276,7 @@ impl HeftApp {
             }
             body = body.child(list);
         }
-        if let Some(url) = s.source_url.clone() {
+        if let Some((url, host)) = s.source_url.clone().and_then(|u| heft_ai::web_host(&u).map(str::to_string).map(|h| (u, h))) {
             let accent = p.accent;
             body = body.child(
                 h_flex()
@@ -213,8 +287,8 @@ impl HeftApp {
                     .cursor_pointer()
                     .hover(move |s| s.text_color(accent))
                     .child(Icon::new(Ico::ExternalLink).size_3())
-                    .child(domain(&url))
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                    .child(host.trim_start_matches("www.").to_string())
+                    .on_click(move |_, _, cx| open_web(&url, cx)),
             );
         }
         let first = s.paths.first().cloned();
@@ -252,6 +326,7 @@ impl HeftApp {
                     d.border_color(p.border).hover(move |s| s.bg(hover_bg))
                 }
             })
+            .when(going, |d| d.opacity(0.55))
             .child(top)
             .child(meta)
             .child(body)

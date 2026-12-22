@@ -8,20 +8,38 @@ use crate::tm_anim::{self, TmAnim};
 use crate::tm_raster;
 use gpui_kit::*;
 use heft_core::{NodeId, NodeKind};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 impl HeftApp {
-    fn rows_opts(&self) -> RowsOpts {
+    pub(crate) fn rows_opts(&self) -> RowsOpts {
         RowsOpts {
             sort: self.settings.sort,
             descending: self.settings.descending,
             show_files: self.settings.show_files,
             filter: self.filter_text.clone(),
-            only: self.settings.findings_only.then(|| self.ai.marks.keep.clone()),
+            only: self.only_findings(),
+            toggled: self.toggled.clone(),
         }
+    }
+
+    /// The nodes "Findings only" shows. During a rescan, and until the findings are looked up in
+    /// the new tree, there are none yet: the whole tree is shown meanwhile. An empty set: nothing is
+    /// flagged, or nothing flagged is left in the tree.
+    fn only_findings(&self) -> Option<Arc<HashSet<NodeId>>> {
+        let st = &self.ai.st;
+        let nothing = || st.highlights.is_empty() && st.suggestions.iter().all(|s| s.dismissed);
+        let none = || self.progress.finished && (self.ai.marks.complete || nothing());
+        let keep = &self.ai.marks.keep;
+        (self.settings.findings_only && (!keep.is_empty() || none())).then(|| keep.clone())
+    }
+
+    /// The table shows what a search or "Findings only" picked, not the tree as it is expanded.
+    pub fn filtered(&self) -> bool {
+        !self.filter_text.is_empty() || self.only_findings().is_some()
     }
 
     /// Rebuild the visible rows in the background; an older build still running gives up.
@@ -54,14 +72,14 @@ impl HeftApp {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(out) = task.await {
-                let _ = this.update(cx, |this, cx| this.rows_arrived(seq, epoch, selected, out, cx));
+                let _ = this.update(cx, |this, cx| this.rows_arrived(seq, epoch, selected, !scanning, out, cx));
             }
         })
         .detach();
     }
 
-    /// `built_for`: the selection the job looked up `out.sel_ix` for.
-    fn rows_arrived(&mut self, seq: u64, epoch: u64, built_for: Option<NodeId>, mut out: RowsOut, cx: &mut Context<Self>) {
+    /// `built_for`: the selection the job looked up `out.sel_ix` for. `done`: the scan was over.
+    fn rows_arrived(&mut self, seq: u64, epoch: u64, built_for: Option<NodeId>, done: bool, mut out: RowsOut, cx: &mut Context<Self>) {
         let _slow = crate::perf::Slow::new("rows_arrived");
         if epoch != self.scan_epoch || seq != self.rows_seq {
             return;
@@ -81,10 +99,11 @@ impl HeftApp {
         }
         let range = self.vis_range.clone();
         let mut dirty = out.rows.len() != self.rows.len() || out.rows.get(range.clone()) != self.rows.get(range.clone());
-        dirty |= out.sel_ix != self.sel_ix;
+        dirty |= out.sel_ix != self.sel_ix || done != self.rows_done;
+        self.rows_done = done;
         self.rows = Arc::new(out.rows);
         self.sel_ix = out.sel_ix;
-        self.root_size = out.root_size;
+        self.root_totals = out.root;
         if let Some(ix) = self.sel_ix {
             if let Some(strategy) = self.scroll_to_sel.take() {
                 self.scroll.scroll_to_item(ix, strategy);
@@ -179,7 +198,7 @@ impl HeftApp {
             let cached = legends.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == key).map(|c| c.1);
             let exact = cached.filter(|_| finished).map(|all| {
                 all[match mode {
-                    crate::state::Mode::Size | crate::state::Mode::Percent => 0,
+                    crate::state::Mode::Size => 0,
                     crate::state::Mode::Allocated => 1,
                     crate::state::Mode::Files => 2,
                 }]
@@ -270,18 +289,22 @@ impl HeftApp {
         let prev = std::mem::replace(&mut self.tm, layout);
         // A transition still running is cut short: its start is not painted any more.
         if let Some(img) = self.tm_anim.take().and_then(|a| a.old.image.clone()) {
-            cx.drop_image(img, None);
+            release_image(img, cx);
         }
+        // What the pointer rests on may be another block of the new map.
+        let same_size = self.tm.as_ref().zip(prev.as_ref()).is_some_and(|(a, b)| (a.w, a.h) == (b.w, b.h));
         match (prev, plan) {
             (Some(old), Some(plan)) if self.tm.is_some() => self.tm_anim = Some(TmAnim { old, plan, start: Instant::now() }),
             (Some(old), _) => {
                 if let Some(img) = old.image.clone() {
-                    cx.drop_image(img, None);
+                    release_image(img, cx);
                 }
             }
             _ => {}
         }
-        self.hover = None;
+        self.snap.map_stale = false;
+        let at = self.hover.take().filter(|_| same_size).map(|h| h.1);
+        self.hover_at(at, cx);
         self.touch(P_MAP | P_HOVER, cx);
     }
 
@@ -296,11 +319,20 @@ impl HeftApp {
 
     /// Zoom the map into a directory (`None`: the scan root).
     pub fn set_map_root(&mut self, id: Option<NodeId>, cx: &mut Context<Self>) {
+        if self.snap.map_stale {
+            return;
+        }
         self.map_root = id;
         self.hover = None;
         self.request_map(cx);
         self.touch(P_HOVER, cx);
     }
+}
+
+/// Free the texture of a map image that is not painted any more. Deferred: while the window draws or
+/// handles an event it is not in the app's list, and `drop_image` would silently do nothing.
+pub fn release_image(img: Arc<RenderImage>, cx: &mut App) {
+    cx.defer(move |cx| cx.drop_image(img, None));
 }
 
 /// The directory the map shows: the requested one while it exists, else the scan root.

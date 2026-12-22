@@ -27,36 +27,62 @@
 use heft_core::Tree;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Log lines go to stderr. `std`'s macro panics when the program that started this one has closed
+/// that pipe; a lost log line must not end the app.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod api;
 mod backend;
+mod caution;
+mod claim;
+mod early;
 mod engine;
 mod harness;
 mod hub;
+mod keys;
 mod kinds;
 mod lang;
+mod links;
 mod looks;
 pub mod mcp;
 mod overlay;
 mod prefs;
 mod saved;
 mod tools;
+mod totals;
 mod transcript;
+mod trouble;
 
+pub use caution::caution;
 pub use backend::{AgentModel, ApiConf, ApiProvider, Backend, Harness, PROVIDERS, ProviderInfo, Via};
+pub use dsh_app::providers::zero_balance;
 pub use dsh_app::{ChatItem, ErrorKind, ItemKind, KeyCheck, Note, ToolCall};
+pub use dsh_qjs::endpoint_ok;
 use engine::Cmd;
 use hub::Inner;
+pub use links::web_host;
 pub use prefs::data_dir;
+pub use tools::copies::last_copies;
+pub use trouble::{KEY_MISSING, Trouble, provider_name, trouble};
+
+/// `KeyState::Present::hint` of a custom server used without a key.
+pub const NO_KEY_HINT: &str = "no key";
 
 /// The prompt of the standard "analyse this disk" turn. The app shows it under its own label.
 pub const ANALYZE_PROMPT: &str = "Use the disk-analyst skill. Analyse the scanned disk: find what takes the space \
 and what I can safely free. Flag your findings, write the summary, then give me a short answer.";
 
-/// How safe the assistant thinks removing something is.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+/// How safe the assistant thinks removing something is, from the mildest to the strictest.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub enum Verdict {
     /// Regenerated automatically or pure junk: caches, build output, temp files.
     Safe,
@@ -89,6 +115,9 @@ pub struct Suggestion {
     pub source_url: Option<String>,
     /// Hidden by the person; kept so the assistant does not repeat it.
     pub dismissed: bool,
+    /// The `detect` group it was flagged from: flagging that group again updates this card.
+    #[serde(default)]
+    pub detect: Option<String>,
 }
 
 /// A colour mark on the map and in the tree, without a recommendation.
@@ -152,12 +181,16 @@ pub struct AiState {
     pub suggestions: Vec<Suggestion>,
     pub highlights: Vec<Highlight>,
     pub tips: Vec<Tip>,
+    /// Allocated bytes of the flagged paths in the current tree (see `totals`).
+    pub(crate) sizes: Arc<HashMap<PathBuf, u64>>,
+    /// Bytes per verdict, kept up to date by every edit.
+    pub(crate) totals: [u64; 4],
 }
 
 impl AiState {
-    /// Bytes that can be freed per verdict, dismissed suggestions excluded.
-    pub fn reclaimable(&self, verdict: Verdict) -> u64 {
-        self.suggestions.iter().filter(|s| !s.dismissed && s.verdict == verdict).map(|s| s.bytes).sum()
+    /// Forget the findings.
+    pub(crate) fn clear(&mut self) {
+        *self = AiState { status: std::mem::take(&mut self.status), ..Default::default() };
     }
 }
 
@@ -223,8 +256,16 @@ pub struct ChatState {
     pub queue: Vec<Queued>,
     /// After Stop the queue waits for "Send" instead of going out by itself.
     pub queue_held: bool,
+    /// A question was asked before the assistant is ready: it goes out as soon as it is.
+    pub waiting: bool,
     /// Loading a conversation's history.
     pub loading: bool,
+    /// Why the last conversation clicked did not open, until the next action.
+    pub notice: Option<String>,
+    /// What could not be written to the disk and is tried again, while so.
+    pub not_saved: Option<String>,
+    /// Which provider each error of this run came from (item id).
+    pub failed: Vec<(u64, ApiProvider)>,
     /// Conversations, newest first (hidden ones left out).
     pub chats: Vec<ChatEntry>,
     pub models: Vec<ModelInfo>,
@@ -237,6 +278,10 @@ pub struct ChatState {
     pub engine: EngineState,
     pub key: KeyState,
     pub key_check: KeyCheck,
+    /// Why the key could not be saved or read.
+    pub key_error: Option<String>,
+    /// Counts keys saved: the field is emptied only then.
+    pub keys_saved: u64,
     /// Show tool arguments and results expanded (owner setting).
     pub details: bool,
     /// What the person chose to run the assistant through.
@@ -275,6 +320,17 @@ impl ChatState {
     /// The agent `v`, if found.
     pub fn harness(&self, v: Via) -> Option<&Harness> {
         self.harnesses.iter().find(|h| h.via == v)
+    }
+
+    /// Why the agent `v` cannot run a turn, in the interface language (None: it can).
+    pub fn agent_problem(&self, v: Via) -> Option<String> {
+        let key = match self.harness(v) {
+            None => "agent-missing",
+            Some(h) if !h.supported => "agent-unsupported",
+            Some(h) if h.signed_in == Some(false) => "agent-signed-out",
+            Some(_) => return None,
+        };
+        Some(heft_i18n::tf(key, &[("agent", heft_i18n::Arg::Str(v.label()))]))
     }
 
     /// The model an agent runs with: the person's choice, else the recommended one.
@@ -323,11 +379,16 @@ impl AiHub {
         AiHub { inner: Arc::new(Inner::new(host)) }
     }
 
-    /// Tell the assistant which tree is current. `None` when there is no
-    /// scan. `finished` false while scanning. Call on scan start, on scan
-    /// finish and after items were removed. Suggestions are kept across a
-    /// rescan of the same root (their `bytes` are recomputed) and cleared
-    /// when the root changes.
+    /// Tell the assistant which tree is current and what its root is. `None`
+    /// when there is no scan. `finished` false while scanning. Call on scan
+    /// start and on scan finish. Suggestions are kept across a rescan of the
+    /// same root (their `bytes` are recomputed, on a thread) and cleared when
+    /// the root changes; a turn about the previous root is stopped then.
+    pub fn show_scan(&self, root: Option<PathBuf>, tree: Option<Arc<RwLock<Tree>>>, finished: bool) {
+        self.inner.show_scan(root, tree, finished);
+    }
+
+    /// `show_scan` that waits for the tree to ask its root (examples, not the window).
     pub fn set_scan(&self, tree: Option<Arc<RwLock<Tree>>>, finished: bool) {
         self.inner.set_scan(tree, finished);
     }
@@ -439,12 +500,17 @@ impl AiHub {
         self.inner.send(Cmd::RefreshModels(via));
     }
 
+    /// Look again for the agents and their sign-in (the settings opened).
+    pub fn check_agents(&self) {
+        self.inner.send(Cmd::Detect);
+    }
+
     /// Provider, base URL and model of the API key route.
     pub fn set_api(&self, api: ApiConf) {
         self.inner.send(Cmd::SetApi(api));
     }
 
-    /// Store the key of the selected provider (sealed for this OS user by the engine) and use it from now on.
+    /// Store the key of the selected provider ("" for a custom server without one; sealed for this OS user by the engine) and use it from now on.
     pub fn set_key(&self, key: &str) {
         self.inner.send(Cmd::SetKey(key.trim().to_string()));
     }
@@ -457,6 +523,15 @@ impl AiHub {
         self.inner.edit(|s| {
             if let Some(x) = s.suggestions.iter_mut().find(|x| x.id == id) {
                 x.dismissed = true;
+            }
+        });
+    }
+
+    /// Bring a hidden suggestion back.
+    pub fn restore_suggestion(&self, id: u64) {
+        self.inner.edit(|s| {
+            if let Some(x) = s.suggestions.iter_mut().find(|x| x.id == id) {
+                x.dismissed = false;
             }
         });
     }
@@ -483,6 +558,7 @@ impl AiHub {
     /// Debug entry: replace the findings (the HEFT_AI_DEMO fill).
     pub fn set_state(&self, st: AiState) {
         self.inner.edit(|s| *s = st);
+        self.inner.resum();
     }
 
     /// Debug entry (script step `say`): a question and an answer added to the chat as if the model

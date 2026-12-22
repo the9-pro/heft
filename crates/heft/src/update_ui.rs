@@ -10,6 +10,7 @@ use crate::i18n::{Arg, size_auto, t, tf};
 use crate::theme::{Pal, pal};
 use crate::update::{self, Manifest};
 use crate::update_install::{self as install, NoInstall};
+use crate::version::Restart;
 use gpui_kit::assets::IconName as Ico;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -24,6 +25,8 @@ use std::time::{Duration, Instant};
 
 const FIRST: Duration = Duration::from_secs(5);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
+/// Checks that keep failing this long (seconds) are said on the About page.
+const FAILING: u64 = 7 * 24 * 3600;
 const LOGO: &[u8] = include_bytes!("../../../assets/brand/icon-1024.png");
 
 #[derive(Clone, Default, PartialEq)]
@@ -49,6 +52,8 @@ pub struct UpdUi {
     done: Arc<AtomicU64>,
     /// The answer to "Check now": up to date, or why the check failed.
     told: Option<String>,
+    /// Why the last check failed.
+    check_error: Option<String>,
     next: Option<Instant>,
     logo: Option<Arc<Image>>,
     /// "Connect to your AI agent" just copied its text (mcp_ui); `mcp_seq` tells the latest click.
@@ -97,7 +102,7 @@ impl HeftApp {
         self.upd.phase = Phase::Checking;
         self.upd.told = None;
         self.touch(P_ROOT, cx);
-        let task = cx.background_spawn(async move { update::check() });
+        let task = cx.background_spawn(async move { crate::crash::guard(update::check).unwrap_or_else(|| Err("internal error".into())) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| this.update_checked(r, by_hand, cx));
@@ -107,6 +112,7 @@ impl HeftApp {
 
     fn update_checked(&mut self, r: Result<Option<Manifest>, String>, by_hand: bool, cx: &mut Context<Self>) {
         self.upd.phase = Phase::Idle;
+        self.upd.check_error = r.as_ref().err().cloned();
         match r {
             Ok(m) => {
                 eprintln!("[update] checked: {}", m.as_ref().map_or("nothing newer".to_string(), |m| format!("{} is out", m.version)));
@@ -124,7 +130,7 @@ impl HeftApp {
                     self.upd.told = Some(t("upd-up-to-date").to_string());
                 }
             }
-            // Offline or GitHub unreachable: silent unless asked.
+            // Offline or GitHub unreachable: silent unless asked, or it goes on for days (render_update_state).
             Err(e) => {
                 eprintln!("[update] check failed: {e}");
                 if by_hand {
@@ -138,20 +144,24 @@ impl HeftApp {
     /// Download, verify and install the newer version, in the background.
     pub fn update_install(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.upd.latest.clone() else { return };
+        // Another window or an installer already put a newer copy in place: a restart is all that is left.
+        if self.ver.ready {
+            return;
+        }
         if !matches!(self.upd.phase, Phase::Idle | Phase::Failed(_)) || self.upd.can_install != Some(Ok(())) || m.asset().is_none() {
             return;
         }
         self.upd.phase = Phase::Downloading;
         self.upd.done.store(0, Ordering::Relaxed);
         let done = self.upd.done.clone();
-        let task = cx.background_spawn(async move { install::install(&m, &done) });
+        let task = cx.background_spawn(async move { crate::crash::guard(|| install::install(&m, &done)).unwrap_or_else(|| Err("internal error".into())) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
                 match r {
-                    Ok(()) => {
-                        eprintln!("[update] installed");
-                        this.upd.phase = Phase::Installed;
+                    Ok(ours) => {
+                        eprintln!("[update] {}", if ours { "installed" } else { "a newer copy is already in place" });
+                        this.upd.phase = if ours { Phase::Installed } else { Phase::Idle };
                         this.ver.ready = true;
                     }
                     Err(e) => {
@@ -269,15 +279,49 @@ impl HeftApp {
         let kind = if crate::version::RELEASE { t("upd-stable") } else { t("upd-dev-build") };
         let current = tf("upd-current", &[("version", Arg::Str(crate::version::SEMVER)), ("kind", Arg::Str(kind))]);
         let mut el = h_flex().gap_3().items_center();
+        if self.ver.ready && self.upd.phase != Phase::Downloading {
+            let title = match (&self.upd.phase, &self.upd.latest) {
+                (Phase::Installed, Some(m)) => tf("upd-installed", &[("version", Arg::Str(&m.version))]),
+                _ => t("upd-replaced").to_string(),
+            };
+            let page = self.upd.latest.as_ref().map_or(update::RELEASES_PAGE, |m| m.page()).to_string();
+            let waiting = self.removal.waits(crate::removal::Then::Restart);
+            let (sub, failed) = match &self.ver.restart {
+                Restart::Failed(e) => (tf("version-restart-failed", &[("error", Arg::Str(e))]), true),
+                _ if waiting => (t("version-restart-waiting").to_string(), false),
+                _ => (t("upd-restart-hint").to_string(), false),
+            };
+            return el
+                .child(row(title, sub))
+                .child(
+                    Button::new("upd-restart")
+                        .small()
+                        .primary()
+                        .label(t("upd-restart"))
+                        .loading(waiting || self.ver.restart == Restart::Going)
+                        .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+                )
+                .when(failed, |el| {
+                    el.child(Button::new("upd-page").small().ghost().label(t("upd-release-page")).on_click(move |_, _, cx| cx.open_url(&page)))
+                });
+        }
         let Some(m) = self.upd.latest.clone() else {
             let checking = self.upd.phase == Phase::Checking;
-            let sub = match (&self.upd.told, self.settings.update_checked) {
+            let at = self.settings.update_checked;
+            let ago = || crate::ai_chat_sheets::ago(Some(at as f64 * 1000.));
+            let failing = self.upd.check_error.as_ref().filter(|_| !checking && (self.upd.told.is_some() || crate::snapshot::now().saturating_sub(at) > FAILING));
+            let sub = match (&self.upd.told, failing) {
                 _ if checking => t("upd-checking").to_string(),
                 (Some(told), _) => told.clone(),
-                (None, 0) => t("upd-not-checked").to_string(),
-                (None, at) => tf("upd-last-checked", &[("ago", Arg::Str(&crate::ai_chat_sheets::ago(Some(at as f64 * 1000.))))]),
+                (None, Some(e)) if at == 0 => tf("upd-check-failed", &[("error", Arg::Str(e))]),
+                (None, Some(e)) => tf("upd-check-failing", &[("ago", Arg::Str(&ago())), ("error", Arg::Str(e))]),
+                (None, None) if at == 0 => t("upd-not-checked").to_string(),
+                (None, None) => tf("upd-last-checked", &[("ago", Arg::Str(&ago()))]),
             };
-            return el.child(row(current, sub)).child(
+            let page = failing.map(|_| {
+                Button::new("upd-page").small().ghost().label(t("upd-release-page")).on_click(|_, _, cx| cx.open_url(update::RELEASES_PAGE))
+            });
+            return el.child(row(current, sub)).children(page).child(
                 Button::new("upd-check")
                     .small()
                     .label(t("upd-check-now"))
@@ -302,11 +346,6 @@ impl HeftApp {
                             "upd-downloading",
                             &[("done", Arg::Str(&size_auto(done))), ("total", Arg::Str(&size_auto(a.size)))],
                         ))),
-                );
-            }
-            (Phase::Installed, ..) => {
-                el = el.child(row(tf("upd-installed", &[("version", Arg::Str(&m.version))]), t("upd-restart-hint").to_string())).child(
-                    Button::new("upd-restart").small().primary().label(t("upd-restart")).on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                 );
             }
             (Phase::Failed(e), ..) => {
@@ -347,7 +386,7 @@ impl HeftApp {
     /// "What's new in Heft 0.2.0", the date, current → new, the notes.
     fn render_release_notes(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.upd.latest.clone()?;
-        let date = m.pub_date.get(..10).unwrap_or("").to_string();
+        let date = crate::i18n::iso_date(&m.pub_date);
         let ver = |label: &'static str, v: String| {
             v_flex()
                 .flex_1()

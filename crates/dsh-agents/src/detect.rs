@@ -6,9 +6,10 @@
 
 use crate::App;
 use crate::backend::{Harness, Via};
-use crate::proc;
+use crate::{proc, store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 const CHECK: Duration = Duration::from_secs(15);
@@ -32,8 +33,8 @@ pub fn locate(app: &App) -> Vec<Harness> {
     if std::env::var_os(app.no_harness_env).is_some() {
         return Vec::new();
     }
-    let codex = find("codex", &codex_dirs()).map(|f| if is_cmd(&f) { real_codex(&f).unwrap_or(f) } else { f });
-    [(Via::Claude, find("claude", &claude_dirs())), (Via::Codex, codex)]
+    let codex = find("codex", &codex_dirs()).into_iter().next().map(|f| if is_cmd(&f) { real_codex(&f).unwrap_or(f) } else { f });
+    [(Via::Claude, find("claude", &claude_dirs()).into_iter().next()), (Via::Codex, codex)]
         .into_iter()
         .filter_map(|(via, exe)| {
             let exe = exe?;
@@ -42,18 +43,55 @@ pub fn locate(app: &App) -> Vec<Harness> {
         .collect()
 }
 
-fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// `name` in PATH and in `extra` folders; the first file that exists.
-fn find(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
+/// PATH, absolute folders only (an empty or relative entry would mean whatever folder the app runs in). On
+/// Windows also what an installer added to the saved PATH since the app started.
+pub(crate) fn path_dirs() -> Vec<PathBuf> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut v: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| d.is_absolute()).collect();
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        for (root, key) in [(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), (HKEY_CURRENT_USER, "Environment")] {
+            let Ok(path) = winreg::RegKey::predef(root).open_subkey(key).and_then(|k| k.get_value::<String, _>("Path")) else { continue };
+            for d in path.split(';').map(|d| PathBuf::from(expand(d))) {
+                if d.is_absolute() && !v.contains(&d) {
+                    v.push(d);
+                }
+            }
+        }
+    }
+    v
+}
+
+/// `%NAME%` in a registry PATH entry.
+#[cfg(windows)]
+fn expand(s: &str) -> String {
+    let mut out = String::new();
+    // Every second piece is a name between two percent signs.
+    for (i, part) in s.split('%').enumerate() {
+        match std::env::var(part) {
+            Ok(v) if i % 2 == 1 => out.push_str(&v),
+            _ => out.push_str(part),
+        }
+    }
+    out
+}
+
+/// Every `name` in PATH and in `extra` folders, in that order.
+fn find(name: &str, extra: &[PathBuf]) -> Vec<PathBuf> {
     let names: Vec<String> = if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd")] } else { vec![name.to_string()] };
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
+    let mut seen = std::collections::HashSet::new();
+    path_dirs()
+        .into_iter()
         .chain(extra.iter().cloned())
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
-        .find(|p| p.is_file())
+        // The same file under two names (a folder listed twice, a link) is one.
+        .filter(|p| p.is_file() && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone())))
+        .collect()
 }
 
 /// Usual install folders of the agents and of node (an npm-installed agent is a node script).
@@ -89,10 +127,18 @@ fn models_for(app: &App, via: Via, version: &str) -> (Vec<crate::backend::AgentM
     }
 }
 
-fn version(exe: &Path) -> Option<String> {
+/// A check runs in the app's own empty folder, like the turn: not in whatever folder the app was started from.
+fn command(app: &App, exe: &Path, args: &[&str]) -> Command {
     let mut c = proc::command(exe);
-    c.arg("--version");
-    let (ok, out) = proc::output(c, CHECK)?;
+    c.args(args);
+    if let Ok(d) = store::dir(app, "cwd") {
+        c.current_dir(d);
+    }
+    c
+}
+
+fn version(app: &App, exe: &Path) -> Option<String> {
+    let (ok, out) = proc::output(command(app, exe, &["--version"]), CHECK)?;
     let v = out.lines().next().unwrap_or("").trim().to_string();
     (ok && !v.is_empty()).then_some(v)
 }
@@ -106,12 +152,13 @@ fn claude_dirs() -> Vec<PathBuf> {
 }
 
 fn claude(app: &App) -> Option<Harness> {
-    let exe = find("claude", &claude_dirs())?;
-    let version = version(&exe)?;
+    let (exe, version) = find("claude", &claude_dirs()).into_iter().find_map(|e| version(app, &e).map(|v| (e, v)))?;
     let signed_in = if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
         Some(true)
     } else {
-        let mut c = proc::command(&exe);
+        // Without the user's settings, as the turn runs: only what `claude_auth` passes on counts.
+        let mut c = command(app, &exe, &["--setting-sources="]);
+        crate::claude_auth::apply(app, &mut c);
         c.args(["auth", "status"]);
         proc::output(c, CHECK).and_then(|(_, out)| serde_json::from_str::<Value>(out.trim()).ok()).and_then(|v| v["loggedIn"].as_bool())
     };
@@ -129,7 +176,7 @@ fn codex_app() -> Vec<PathBuf> {
         if let Ok(k) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key) {
             let mut pkgs: Vec<String> = k.enum_keys().flatten().filter(|n| n.starts_with("OpenAI.Codex_")).collect();
             // Newest version first (the name carries it).
-            pkgs.sort_by(|a, b| b.cmp(a));
+            pkgs.sort_by_key(|n| std::cmp::Reverse(package_version(n)));
             for p in pkgs {
                 if let Ok(root) = k.open_subkey(&p).and_then(|s| s.get_value::<String, _>("PackageRootFolder")) {
                     v.push(PathBuf::from(root).join(r"app\resources"));
@@ -145,6 +192,12 @@ fn codex_app() -> Vec<PathBuf> {
         }
     }
     v
+}
+
+/// `OpenAI.Codex_26.1215.8310.0_x64__<publisher>`: the numbers, to compare as numbers.
+#[cfg(windows)]
+fn package_version(name: &str) -> Vec<u64> {
+    name.split('_').nth(1).unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect()
 }
 
 /// npm's codex.cmd runs a node launcher; cmd.exe would cut the app's multi-line instructions at the first
@@ -176,21 +229,36 @@ fn is_cmd(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
 }
 
+/// The first Codex that can be locked down; if none can, the first that runs, as unsupported (the settings say so).
 fn codex(app: &App) -> Option<Harness> {
-    let found = find("codex", &codex_dirs())?;
+    let mut unsupported = None;
+    for found in find("codex", &codex_dirs()) {
+        match codex_at(app, found) {
+            Some(h) if h.supported => return Some(h),
+            Some(h) => {
+                unsupported.get_or_insert(h);
+            }
+            None => {}
+        }
+    }
+    unsupported
+}
+
+fn codex_at(app: &App, found: PathBuf) -> Option<Harness> {
     let real = if is_cmd(&found) { real_codex(&found) } else { Some(found.clone()) };
     let exe = real.clone().unwrap_or(found);
-    let version = version(&exe)?;
-    let mut c = proc::command(&exe);
-    c.args(["login", "status"]);
-    let signed_in = if std::env::var_os("OPENAI_API_KEY").is_some() { Some(true) } else { proc::output(c, CHECK).map(|(ok, _)| ok) };
-    let mut c = proc::command(&exe);
-    c.args(["features", "list"]);
-    let mut features: Vec<String> = proc::output(c, CHECK).map(|(_, out)| out.lines().filter_map(|l| l.split_whitespace().next().map(str::to_string)).collect()).unwrap_or_default();
+    let version = version(app, &exe)?;
+    // `codex exec` takes this key from the environment (not OPENAI_API_KEY), and `login status` does not see it.
+    let signed_in = if std::env::var_os("CODEX_API_KEY").is_some() {
+        Some(true)
+    } else {
+        proc::output(command(app, &exe, &["login", "status"]), CHECK).map(|(ok, _)| ok)
+    };
+    let mut features: Vec<String> = proc::output(command(app, &exe, &["features", "list"]), CHECK)
+        .map(|(_, out)| out.lines().filter_map(|l| l.split_whitespace().next().map(str::to_string)).collect())
+        .unwrap_or_default();
     // Flags of `exec` that older versions lack, kept as "cli:<flag>".
-    let mut c = proc::command(&exe);
-    c.args(["exec", "--help"]);
-    if proc::output(c, CHECK).is_some_and(|(_, out)| out.contains("--no-subagents")) {
+    if proc::output(command(app, &exe, &["exec", "--help"]), CHECK).is_some_and(|(_, out)| out.contains("--no-subagents")) {
         features.push("cli:no-subagents".into());
     }
     // Closed by default: without its shell switches in the list the shell cannot be turned off.
@@ -198,7 +266,7 @@ fn codex(app: &App) -> Option<Harness> {
     let mut supported = real.is_some() && has(crate::codex::LOCKS);
     if supported && app.strict {
         // Code mode and apply_patch must go too, or this Codex is not run.
-        let catalog = if has(crate::codex_lock::LOCKS) { crate::codex_lock::write_catalog(app, proc::command(&exe)) } else { Err("no code-mode host switch".into()) };
+        let catalog = if has(crate::codex_lock::LOCKS) { crate::codex_lock::write_catalog(app, command(app, &exe, &["debug", "models"])) } else { Err("no code-mode host switch".into()) };
         if let Err(e) = catalog {
             eprintln!("{}: this Codex cannot be locked down strictly ({e}), not used", app.log);
             supported = false;

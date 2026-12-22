@@ -80,7 +80,8 @@ fn snapshot_round_trip() {
         let gone = t.children(t.root()).into_iter().find(|&c| t.get(c).name == "gone").unwrap();
         t.remove(gone);
     }
-    let file = root.with_extension("heft");
+    let snaps = root.with_extension("snapshots");
+    let file = snapshot::file_in(&snaps, &root);
     let meta = snapshot::save(scan.tree(), 1_700_000_000, 42, &file).unwrap();
     assert_eq!(meta.nodes, 7);
     let (t, m) = snapshot::load(&file, &root).unwrap();
@@ -111,7 +112,7 @@ fn snapshot_round_trip() {
     fs::write(&file, &bytes).unwrap();
     assert!(snapshot::load(&file, &root).is_none());
     drop(old);
-    let _ = fs::remove_file(&file);
+    let _ = fs::remove_dir_all(&snaps);
     let _ = fs::remove_dir_all(&root);
 }
 

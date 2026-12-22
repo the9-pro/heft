@@ -44,6 +44,8 @@ pub(crate) struct DirectXRenderer {
     globals: DirectXGlobalElements,
     pipelines: DirectXRenderPipelines,
     direct_composition: Option<DirectComposition>,
+    /// heft: device. Kept apart: after a failed recovery `direct_composition` is empty either way.
+    disable_direct_composition: bool,
     font_info: &'static FontInfo,
 
     width: u32,
@@ -190,6 +192,7 @@ impl DirectXRenderer {
             globals,
             pipelines,
             direct_composition,
+            disable_direct_composition,
             font_info: Self::get_font_info(),
             width: 1,
             height: 1,
@@ -258,10 +261,12 @@ impl DirectXRenderer {
             self.handle_device_lost_impl(directx_devices)
                 .context("DirectXRenderer handling device lost")
         })
+        // heft: device. Without devices there is nothing to draw with until the next try.
+        .inspect_err(|_| self.skip_draws = true)
     }
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
-        let disable_direct_composition = self.direct_composition.is_none();
+        let disable_direct_composition = self.disable_direct_composition;
 
         unsafe {
             #[cfg(debug_assertions)]
@@ -866,7 +871,8 @@ impl DirectXRenderer {
     }
 
     pub(crate) fn mark_drawable(&mut self) {
-        self.skip_draws = false;
+        // heft: device. Not while a recovery is still to come.
+        self.skip_draws = self.devices.is_none();
     }
 }
 

@@ -1,12 +1,13 @@
 //! Coding agents already on the computer (Claude Code, Codex) as the assistant's backend, through the
 //! shared crate dsh-agents (finding, locking down, running, model lists, the MCP bridge). Here: Heft's
 //! side of it, the `App` with Heft's names (`app`), the tools the bridge serves (`bridge`), the chat
-//! list's titles (`chats`), Heft's system prompt (`prompt`) and the driver's side (`drive`).
+//! list's titles (`chats`), Heft's system prompt (`prompt`) and the driver's side (`drive`; `recheck`: finding them).
 
 mod bridge;
 pub mod chats;
 pub mod drive;
 pub mod prompt;
+pub mod recheck;
 
 pub use bridge::start as start_bridge;
 pub use dsh_agents::{Bridge, Out, Tree, detect, models};

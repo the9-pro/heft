@@ -1,16 +1,19 @@
-//! Title bar with the scanned path, and the toolbar: navigation, view, panels, tabs, search.
+//! The toolbar: navigation, view, panels, tabs, search.
 
 use crate::app::{Elev, HeftApp, P_ALL, P_TABLE, P_TOOLBAR, Tab};
+use crate::fit::{label_cap, text_w};
 use crate::i18n::t;
 use crate::state::{Mode, UNITS};
 use crate::theme::{Pal, pal};
 use gpui_kit::assets::IconName as Ico;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::path::PathBuf;
+use heft_core::fmt::Unit;
 
 /// A 32 px bordered square with an icon, Argus style.
 pub fn icon_btn(id: &'static str, icon: Ico, tip: String, active: bool, p: &Pal) -> Stateful<Div> {
@@ -37,38 +40,15 @@ fn segmented(p: &Pal) -> Div {
     h_flex().h(px(32.)).flex_none().p(px(2.)).gap(px(2.)).rounded(px(6.)).bg(p.control)
 }
 
-/// Width of a 12 px toolbar label as the window's text system lays it out.
-fn label_w(window: &mut Window, s: &str, bold: bool) -> f32 {
-    let mut style = window.text_style();
-    if bold {
-        style.font_weight = FontWeight::SEMIBOLD;
-    }
-    let run = style.to_run(s.len());
-    f32::from(window.text_system().layout_line(s, px(12.), &[run], None).width)
-}
+/// Tabs above the table and their catalog keys.
+const TABS: [(Tab, &str); 3] = [(Tab::Tree, "tab-tree"), (Tab::TopFiles, "tab-top-files"), (Tab::Extensions, "tab-extensions")];
+/// No label of a segment is wider.
+const LABEL_MAX: f32 = 150.;
 
-/// The widest a label may be so that all of them, each `widths[i]` wide, take at most `budget`:
-/// only the longest ones are cut, each to the same width (no cut: infinity).
-fn label_cap(widths: &[f32], budget: f32) -> f32 {
-    if widths.iter().sum::<f32>() <= budget {
-        return f32::INFINITY;
-    }
-    let mut sorted = widths.to_vec();
-    sorted.sort_by(|a, b| b.total_cmp(a));
-    // Lower the cap past the longest labels one by one until the rest fits.
-    let mut rest: f32 = sorted.iter().sum();
-    for (k, w) in sorted.iter().enumerate() {
-        rest -= w;
-        let cap = (budget - rest) / (k + 1) as f32;
-        if sorted.get(k + 1).is_none_or(|next| cap >= *next) {
-            return cap.max(24.);
-        }
-    }
-    24.
-}
-
-fn segment(id: impl Into<ElementId>, label: &str, active: bool, strong: bool, max_w: f32, p: &Pal) -> Stateful<Div> {
+/// `w`: the width of the label; cut to `cap` it goes to the tooltip.
+fn segment(id: impl Into<ElementId>, label: &str, w: f32, active: bool, strong: bool, cap: f32, p: &Pal) -> Stateful<Div> {
     let text = p.text;
+    let full = SharedString::from(label.to_string());
     div()
         .id(id.into())
         .h_full()
@@ -86,7 +66,11 @@ fn segment(id: impl Into<ElementId>, label: &str, active: bool, strong: bool, ma
                 d.text_color(p.text2).hover(move |s| s.text_color(text))
             }
         })
-        .child(div().max_w(px(max_w.min(150.))).truncate().child(label.to_string()))
+        .when(w > cap || w >= LABEL_MAX, |d| {
+            let full = full.clone();
+            d.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+        })
+        .child(div().max_w(px(cap.min(LABEL_MAX))).truncate().child(full))
 }
 
 fn key(mac: &'static str, other: &'static str) -> &'static str {
@@ -94,113 +78,116 @@ fn key(mac: &'static str, other: &'static str) -> &'static str {
 }
 
 impl HeftApp {
-    pub fn render_title_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = pal(cx);
-        let mut crumbs = h_flex().gap_0p5().min_w_0().overflow_hidden().text_size(px(12.));
-        if let Some(root) = &self.root_path {
-            let mut acc = PathBuf::new();
-            for (i, comp) in root.components().enumerate() {
-                acc.push(comp.as_os_str());
-                if matches!(comp, std::path::Component::Prefix(_)) {
-                    // "C:" alone means the current directory on C; the crumb must point at the drive root.
-                    acc.push(std::path::MAIN_SEPARATOR_STR);
-                }
-                let target = acc.clone();
-                let text = comp.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']).to_string();
-                if text.is_empty() {
-                    continue;
-                }
-                if i > 0 {
-                    crumbs = crumbs.child(div().text_color(p.text3).child("›"));
-                }
-                crumbs = crumbs.child(
-                    div()
-                        .id(("crumb", i))
-                        .px_1()
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .text_color(p.text2)
-                        .hover(|s| s.bg(p.hover).text_color(p.text))
-                        .child(text)
-                        .on_click(cx.listener(move |this, _, _, cx| this.start_scan(target.clone(), cx))),
-                );
-            }
-        }
-        TitleBar::new().child(
-            h_flex()
-                .gap_3()
-                .min_w_0()
-                .child(
-                    h_flex()
-                        .id("logo")
-                        .gap_2()
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| this.go_home(cx)))
-                        .child(Icon::new(Ico::ChartPie).size_4().text_color(p.accent))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("Heft")),
-                )
-                .child(self.render_version(&p, cx))
-                .child(crumbs),
-        )
+    fn set_unit(&mut self, u: Unit, cx: &mut Context<Self>) {
+        self.settings.unit = u;
+        self.settings.save();
+        self.request_map(cx);
+        self.touch(P_ALL, cx);
     }
 
     pub fn render_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let running = self.running();
         // What gives way when the window is narrow, in this order: the search box shrinks to the width of
-        // its hint, the administrator button keeps only its icon (its label goes to the tooltip), then the
-        // longest segment labels end in "…". Labels are measured in the current language; each segment
-        // takes 14 px besides its label; icons, gaps and the assistant chip about 430.
-        let mut widths: Vec<f32> = Mode::ALL.iter().map(|m| label_w(window, m.label(), false)).collect();
-        widths.extend(UNITS.iter().map(|u| label_w(window, t(u.1), false)));
-        widths.extend(["tab-tree", "tab-top-files", "tab-extensions"].iter().map(|k| label_w(window, t(k), true)));
-        let segs = widths.len() as f32 * 14.;
-        let fixed = 428. + if self.ai.marks.by_node.is_empty() && !self.settings.findings_only { 0. } else { 38. };
-        let search_min = (label_w(window, t("search-placeholder"), false) + 52.).clamp(110., 240.);
-        let room = self.win_size.0 - fixed - segs - search_min;
-        let admin_full = label_w(window, t("toolbar-admin"), false) + 46.;
-        let compact = widths.iter().sum::<f32>() + admin_full > room;
-        let room = room - if compact { 40. } else { admin_full };
-        let seg_max = label_cap(&widths, room);
+        // its hint, the administrator button keeps only its icon (its label goes to the tooltip), the units
+        // become one button with a menu, the assistant's chip keeps only its icon, then the longest segment
+        // labels end in "…". Labels are measured in the current language; each segment takes 14 px besides
+        // its label; what is always there takes 324: 6 icons, 14 gaps of 6, 3 separators, the paddings of
+        // the bar and of two segmented controls.
+        let mut label_w = |s: &str, bold: bool| text_w(window, s, 12., if bold { FontWeight::SEMIBOLD } else { FontWeight::NORMAL });
+        let search_min = (label_w(t("search-placeholder"), false) + 52.).clamp(110., 240.);
+        let findings = !self.ai.marks.by_node.is_empty() || self.settings.findings_only;
+        let budget = self.win_size.0 - 324. - if findings { 38. } else { 0. } - search_min;
+        let mode_w = Mode::ALL.map(|m| label_w(m.label(), false).min(LABEL_MAX));
+        let tab_w = TABS.map(|(_, k)| label_w(t(k), true).min(LABEL_MAX));
+        let unit_w = UNITS.map(|(_, k)| label_w(t(k), false).min(LABEL_MAX));
+        let unit_btn = unit_w.iter().fold(0f32, |a, w| a.max(*w)) + 42.;
+        let has_admin = heft_core::elevate::available() || self.elev == Elev::Waiting;
+        let admin_label = if self.elev == Elev::Waiting { t("toolbar-admin-waiting") } else { t("toolbar-admin") };
+        let admin_w = label_w(admin_label, false) + 46.;
+        let working = self.ai.working();
+        // While the assistant works the chip shows a live text: a fixed room, so the bar does not jump.
+        let chip_dot = if working || self.snap.offer && !self.settings.ai_panel { 13. } else { 0. };
+        let chip_w = if working { 200. } else { label_w(&self.ai_chip_label(), true) + 46. + chip_dot };
+        let seg = |w: &[f32]| w.iter().map(|w| w + 14.).sum::<f32>();
+        let need = |fold: &[bool; 3]| {
+            seg(&mode_w)
+                + seg(&tab_w)
+                + if fold[1] { unit_btn } else { seg(&unit_w) + 10. }
+                + if !has_admin { 0. } else if fold[0] { 44. } else { admin_w + 6. }
+                + if fold[2] { 38. + chip_dot } else { chip_w }
+        };
+        let mut fold = [false; 3];
+        for i in 0..fold.len() {
+            if need(&fold) > budget {
+                fold[i] = true;
+            }
+        }
+        let [admin_short, one_unit, chip_short] = fold;
+        let mut widths = [mode_w, tab_w].concat();
+        if !one_unit {
+            widths.extend(unit_w);
+        }
+        let room = budget - need(&fold) + widths.iter().sum::<f32>();
+        let cap = label_cap(&widths, room);
         // Narrower than that even with the shortest labels: the search box gives way too, down to 110 px.
-        let search_w = (search_min + room - widths.iter().map(|w| w.min(seg_max)).sum::<f32>()).clamp(110., 240.);
+        let search_w = (search_min + room - widths.iter().map(|w| w.min(cap)).sum::<f32>()).clamp(110., 240.);
         let mut modes = segmented(&p);
         for (i, m) in Mode::ALL.into_iter().enumerate() {
             modes = modes.child(
-                segment(("mode", i), m.label(), self.settings.mode == m, false, seg_max, &p)
+                segment(("mode", i), m.label(), mode_w[i], self.settings.mode == m, false, cap, &p)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_mode(m, cx))),
             );
         }
-        let mut units = segmented(&p);
-        for (i, (u, name)) in UNITS.into_iter().enumerate() {
-            units = units.child(segment(("unit", i), t(name), self.settings.unit == u, false, seg_max, &p).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.settings.unit = u;
-                    this.settings.save();
-                    this.request_map(cx);
-                    this.touch(P_ALL, cx);
-                },
-            )));
-        }
+        let now = self.settings.unit;
+        let units = if one_unit {
+            let this = cx.weak_entity();
+            Button::new("unit-menu")
+                .outline()
+                .h(px(32.))
+                .w(px(unit_btn))
+                .flex_none()
+                .text_size(px(12.))
+                .label(UNITS.iter().find(|u| u.0 == now).map_or("", |u| t(u.1)))
+                .dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (u, name) in UNITS {
+                        let this = this.clone();
+                        menu = menu.item(PopupMenuItem::new(t(name)).checked(u == now).on_click(move |_, _, cx| {
+                            let _ = this.update(cx, |this, cx| this.set_unit(u, cx));
+                        }));
+                    }
+                    menu
+                })
+                .into_any_element()
+        } else {
+            let mut units = segmented(&p);
+            for (i, (u, name)) in UNITS.into_iter().enumerate() {
+                units = units.child(
+                    segment(("unit", i), t(name), unit_w[i], now == u, false, cap, &p)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_unit(u, cx))),
+                );
+            }
+            units.into_any_element()
+        };
         let mut tabs = segmented(&p);
-        for (i, (tab, name)) in [(Tab::Tree, "tab-tree"), (Tab::TopFiles, "tab-top-files"), (Tab::Extensions, "tab-extensions")]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, (tab, name)) in TABS.into_iter().enumerate() {
             tabs = tabs.child(
-                segment(("tab", i), t(name), self.tab == tab, true, seg_max, &p).on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx))),
+                segment(("tab", i), t(name), tab_w[i], self.tab == tab, true, cap, &p)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx))),
             );
         }
         let sep = || div().w(px(1.)).h(px(20.)).mx(px(2.)).flex_none().bg(p.border);
-        let scan_btn = if running {
+        // The scan that brings a snapshot up to date can be stopped as well.
+        let scan_btn = if running || self.snap.refresh.is_some() {
             icon_btn("stop", Ico::Square, format!("{} (Esc)", t("toolbar-stop")), false, &p).on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         } else {
             icon_btn("rescan", Ico::RefreshCw, format!("{} (F5)", t("toolbar-rescan")), false, &p)
                 .on_click(cx.listener(|this, _, _, cx| this.rescan(cx)))
         };
-        let admin = (heft_core::elevate::available() || self.elev == Elev::Waiting).then(|| {
+        let admin = has_admin.then(|| {
             let waiting = self.elev == Elev::Waiting;
-            let admin_tip = if compact { format!("{}: {}", t("toolbar-admin"), t("toolbar-admin-tip")) } else { t("toolbar-admin-tip").to_string() };
+            let admin_tip = if admin_short { format!("{}: {}", t("toolbar-admin"), t("toolbar-admin-tip")) } else { t("toolbar-admin-tip").to_string() };
             let control = p.control;
             h_flex()
                 .id("admin")
@@ -216,9 +203,8 @@ impl HeftApp {
                 .cursor_pointer()
                 .hover(move |s| s.bg(control))
                 .child(Icon::new(Ico::Shield).size_4().text_color(if waiting { p.text3 } else { p.accent }))
-                .when(!compact, |d| d.child(if waiting { t("toolbar-admin-waiting") } else { t("toolbar-admin") }))
+                .when(!admin_short, |d| d.child(admin_label))
                 .tooltip(move |window, cx| Tooltip::new(admin_tip.clone()).build(window, cx))
-
                 .on_click(cx.listener(|this, _, _, cx| this.elevate(cx)))
         });
         h_flex()
@@ -263,12 +249,12 @@ impl HeftApp {
                     this.touch(P_ALL, cx);
                 },
             )))
-            .when(!self.ai.marks.by_node.is_empty() || self.settings.findings_only, |el| {
+            .when(findings, |el| {
                 el.child(
                     icon_btn("ai-only", Ico::Sparkles, t("toolbar-findings-only").to_string(), self.settings.findings_only, &p).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.settings.findings_only = !this.settings.findings_only;
-                            this.request_rows(cx);
+                            this.refilter(cx);
                             this.touch(P_TOOLBAR | P_TABLE, cx);
                         }),
                     ),
@@ -278,7 +264,7 @@ impl HeftApp {
             .child(tabs)
             .child(div().flex_1().min_w_0())
             .children(admin)
-            .child(self.render_ai_chip(&p, cx))
+            .child(self.render_ai_chip(chip_short, &p, cx).when(working, |d| d.max_w(px(chip_w))))
             .child(
                 div().w(px(search_w)).min_w(px(110.)).flex_shrink(1.).child(
                     Input::new(&self.filter).prefix(Icon::new(Ico::Search).size_4().text_color(p.text3)).cleanable(true),

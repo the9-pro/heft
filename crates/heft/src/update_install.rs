@@ -50,12 +50,18 @@ pub fn installable() -> Result<(), NoInstall> {
     }
 }
 
-/// Names of what earlier updates left next to the target: `<name>.<time>.old`
-/// (and a `.download` that never finished).
+/// Names of what earlier updates left next to the target: `<name>.<time>.old`,
+/// and a `.download` or `.old.unpack` that never finished. Those two may belong
+/// to another window or an installer at work, so they go only when a day old.
 fn leftover(target_name: &str, file: &str) -> bool {
     let Some(rest) = file.strip_prefix(target_name.trim_end_matches(".exe")).and_then(|r| r.strip_prefix('.')) else { return false };
     let Some((time, ext)) = rest.split_once('.') else { return false };
-    !time.is_empty() && time.bytes().all(|b| b.is_ascii_digit()) && matches!(ext, "old" | "download" | "old.unpack")
+    let Ok(time) = time.parse::<u64>() else { return false };
+    match ext {
+        "old" => true,
+        "download" | "old.unpack" => crate::snapshot::now().abs_diff(time) > 24 * 3600,
+        _ => false,
+    }
 }
 
 /// At start: remove the copies set aside by earlier updates (the ones still
@@ -76,9 +82,11 @@ pub fn clean_old() {
     }
 }
 
-/// Download, verify and install the update of `m`. When this returns Ok the
-/// new version sits where this process was started from; a restart runs it.
-pub fn install(m: &Manifest, done: &AtomicU64) -> Result<(), String> {
+/// Download, verify and install the update of `m`. When this returns Ok a
+/// newer version sits where this process was started from and a restart runs
+/// it: this one (`true`), or what another window or an installer put there
+/// meanwhile (`false`), which may be newer than `m` and is left alone.
+pub fn install(m: &Manifest, done: &AtomicU64) -> Result<bool, String> {
     let a = m.asset().ok_or_else(|| crate::i18n::t("upd-err-no-build"))?;
     let target = target().map_err(|e| format!("{e:?}"))?;
     let dir = target.parent().ok_or("no folder")?;
@@ -87,13 +95,18 @@ pub fn install(m: &Manifest, done: &AtomicU64) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         let zip = dir.join(format!(".{name}.{ts}.download"));
         update::download(a, &m.version, &zip, done)?;
-        let r = swap_app(&zip, dir, &target, &name, &ts);
+        let replaced = crate::version::replaced();
+        let r = if replaced { Ok(()) } else { swap_app(&zip, dir, &target, &name, &ts) };
         let _ = std::fs::remove_file(&zip);
-        r
+        r.map(|()| !replaced)
     } else {
         let stem = name.trim_end_matches(".exe");
         let new = dir.join(format!("{stem}.{ts}.download"));
         update::download(a, &m.version, &new, done)?;
+        if crate::version::replaced() {
+            let _ = std::fs::remove_file(&new);
+            return Ok(false);
+        }
         let old = dir.join(format!("{stem}.{ts}.old"));
         if let Err(e) = std::fs::rename(&target, &old) {
             let _ = std::fs::remove_file(&new);
@@ -104,7 +117,7 @@ pub fn install(m: &Manifest, done: &AtomicU64) -> Result<(), String> {
             let _ = std::fs::remove_file(&new);
             return Err(crate::i18n::tf("upd-err-move-new", &[("error", crate::i18n::Arg::Str(&e.to_string()))]));
         }
-        Ok(())
+        Ok(true)
     }
 }
 

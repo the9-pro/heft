@@ -1,7 +1,7 @@
 //! Engine events (live turns and restored history) to chat items: the shared reducer (`dsh_app`) with
 //! Heft's tool prefix, its quiet tools and its pictures.
 
-use crate::{ChatItem, ChatState};
+use crate::{ChatItem, ChatState, ErrorKind, ItemKind};
 use dsh_app::{Log, Style};
 use dsh_qjs::Event;
 use std::sync::Arc;
@@ -32,6 +32,17 @@ impl Log for ChatState {
 
 pub fn reducer(turn: u64, budget: u64) -> Reducer {
     Reducer::new(&STYLE, turn, budget)
+}
+
+/// Errors of an agent's turn do not wait for an API key, whatever their words: only the engine's do.
+pub fn not_about_keys<'a>(items: impl IntoIterator<Item = &'a mut Arc<ChatItem>>) {
+    for it in items {
+        if matches!(it.kind, ItemKind::Error { kind: ErrorKind::NoKey | ErrorKind::Network, .. })
+            && let ItemKind::Error { kind, .. } = &mut Arc::make_mut(it).kind
+        {
+            *kind = ErrorKind::Other;
+        }
+    }
 }
 
 /// A restored conversation: turns split on user messages.

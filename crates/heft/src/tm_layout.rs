@@ -4,7 +4,7 @@
 use crate::filetype::{self, CATS, Cat};
 use crate::state::Mode;
 use gpui_kit::{RenderImage, SharedString};
-use crate::i18n::{count as format_count, size as format_size};
+use crate::i18n::{count as format_count, shown, size as format_size};
 use heft_core::fmt::Unit;
 use heft_core::{NodeId, NodeKind, Tree};
 use std::collections::{BinaryHeap, HashMap};
@@ -383,7 +383,7 @@ pub fn build(
         rect.count = count;
         rect.header = header && count > 0;
         if rect.header && labels.len() < max_headers {
-            labels.push(TmLabel { rect: ix, text: tree.get(r.id).name.to_string().into(), size: value_text(mode, unit, r.value) });
+            labels.push(TmLabel { rect: ix, text: shown(tree.get(r.id).name).into_owned().into(), size: value_text(mode, unit, r.value) });
         }
     }
     // File labels: the largest blocks that have room for one.
@@ -402,7 +402,7 @@ pub fn build(
         let text: SharedString = if r.kind == Kind::Rest {
             crate::i18n::tf("map-items", &[("n", r.n.into())]).into()
         } else {
-            tree.get(r.id).name.to_string().into()
+            shown(tree.get(r.id).name).into_owned().into()
         };
         labels.push(TmLabel { rect: i, text, size: value_text(mode, unit, r.value) });
     }
@@ -418,10 +418,10 @@ pub fn build(
     };
     let mut legend: Vec<(Cat, u64)> = CATS.iter().map(|c| (*c, totals[*c as usize])).filter(|x| x.1 > 0).collect();
     legend.sort_by(|a, b| b.1.cmp(&a.1));
-    let mut crumbs = vec![(root, SharedString::from(tree.get(root).name.to_string()))];
+    let mut crumbs = vec![(root, SharedString::from(shown(tree.get(root).name).into_owned()))];
     let mut cur = tree.get(root).parent;
     while let Some(p) = cur {
-        crumbs.push((p, tree.get(p).name.to_string().into()));
+        crumbs.push((p, shown(tree.get(p).name).into_owned().into()));
         cur = tree.get(p).parent;
     }
     crumbs.reverse();

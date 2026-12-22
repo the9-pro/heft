@@ -1,10 +1,10 @@
-//! Keyboard actions, key bindings and file operations (open, reveal, trash, delete).
+//! Keyboard actions, key bindings and file operations (open, reveal; removing is in `ai_confirm` and `removal`).
 
-use crate::app::{HeftApp, P_HOVER, P_STATUS};
-use crate::i18n::{Arg, t, t_os, tf};
+use crate::app::{HeftApp, P_STATUS, P_TOOLBAR};
+use crate::i18n::{Arg, tf};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
-use heft_core::NodeId;
+use heft_core::{NodeId, Tree};
 use heft_core::platform;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -81,16 +81,52 @@ impl HeftApp {
         self.with_tree(|t| ((id.0 as usize) < t.len()).then(|| t.path(id))).flatten()
     }
 
+    /// Read the tree in the background, however long the scan keeps it.
+    pub fn read_tree<R: Send + 'static>(&self, cx: &App, f: impl FnOnce(&Tree) -> R + Send + 'static) -> Option<Task<R>> {
+        let tree = self.scan.as_ref()?.tree().clone();
+        Some(cx.background_spawn(async move { f(&tree.read()) }))
+    }
+
+    /// Go on with the path of `id`: at once when the tree is free, else when the scan lets go of it.
+    /// An action the person asked for must not come to nothing because of that.
+    pub fn with_path(
+        &mut self,
+        id: NodeId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if let Some(p) = self.node_path(id) {
+            return then(self, p, window, cx);
+        }
+        let Some(task) = self.read_tree(cx, move |t| ((id.0 as usize) < t.len()).then(|| t.path(id))) else { return };
+        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+            if let Some(p) = task.await {
+                let _ = this.update_in(cx, |this, window, cx| then(this, p, window, cx));
+            }
+        })
+        .detach();
+    }
+
     pub fn copy_path(&mut self, id: NodeId, cx: &mut Context<Self>) {
         if let Some(p) = self.node_path(id) {
-            cx.write_to_clipboard(ClipboardItem::new_string(p.to_string_lossy().into_owned()));
+            return copy_text(&p, cx);
         }
+        let Some(task) = self.read_tree(cx, move |t| ((id.0 as usize) < t.len()).then(|| t.path(id))) else { return };
+        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Some(p) = task.await {
+                cx.update(|cx| copy_text(&p, cx));
+            }
+        })
+        .detach();
     }
 
     pub fn open_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(p) = self.node_path(id) {
-            self.shell_op(window, cx, move || open_path(&p));
-        }
+        self.with_path(id, window, cx, |this, p, window, cx| this.open_item(p, window, cx));
+    }
+
+    pub fn open_item(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.shell_op(window, cx, move || open_path(&path));
     }
 
     /// Open and reveal go through the shell, which pumps window messages while
@@ -102,7 +138,7 @@ impl HeftApp {
         cx.spawn_in(window, async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update_in(cx, |_, window, cx| {
-                    window.push_notification(tf("op-failed", &[("error", Arg::Str(&e.to_string()))]), cx);
+                    window.push_notification(tf("op-failed", &[("error", Arg::Str(&crate::i18n::error_text(&e)))]), cx);
                 });
             }
         })
@@ -110,72 +146,49 @@ impl HeftApp {
     }
 
     pub fn reveal_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(p) = self.node_path(id) {
-            self.shell_op(window, cx, move || reveal_path(&p));
-        }
+        self.with_path(id, window, cx, |this, p, window, cx| this.reveal_item(p, window, cx));
     }
 
-    /// Ask for confirmation, then trash or delete on a background thread and
-    /// drop the node from the tree on success.
-    pub fn confirm_remove(&mut self, id: NodeId, permanent: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rows.first().is_some_and(|r| r.id == id) {
-            return;
-        }
-        let Some(path) = self.node_path(id) else { return };
-        let this = cx.entity().downgrade();
-        let title = if permanent { t("remove-delete-title") } else { t_os("remove-trash-title", "remove-trash-title-mac") };
-        window.open_alert_dialog(cx, move |alert, _, cx| {
-            let this = this.clone();
-            let path = path.clone();
-            let desc = gpui_kit::component::v_flex()
-                .gap(px(10.))
-                .child(path.display().to_string())
-                .children(permanent.then(|| t("remove-cannot-undo")))
-                .children(crate::ai_confirm::exe_warning(std::slice::from_ref(&path), cx));
-            let ok = if permanent { t("remove-delete-ok") } else { t_os("remove-trash-ok", "remove-trash-ok-mac") };
-            alert.title(title).description(desc).confirm().ok_text(ok).cancel_text(t("cancel")).on_ok(move |_, window, cx| {
-                let path = path.clone();
-                let _ = this.update(cx, |this, cx| this.remove_paths(vec![(id, path)], permanent, window, cx));
-                true
-            })
-        });
+    pub fn reveal_item(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.shell_op(window, cx, move || reveal_path(&path));
     }
 
-    /// Drop a deleted node from the tree, but only if the same scan is still
-    /// shown and the id still names that path. The write lock is taken on a
-    /// background thread so the UI never waits for it.
-    pub fn remove_node(&mut self, epoch: u64, id: NodeId, path: PathBuf, cx: &mut Context<Self>) {
-        if epoch != self.scan_epoch {
-            return;
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        match (&self.scan, &self.snap.refresh) {
+            (Some(s), _) if !s.is_finished() => s.cancel(),
+            // The scan behind a snapshot; `snap_tick` drops it, the snapshot stays.
+            (_, Some(s)) if !self.snap.swapping => s.cancel(),
+            _ => {}
         }
-        let Some(scan) = self.scan.as_ref() else { return };
-        let remover = scan.remover();
-        let removed = path.clone();
-        let task = cx.background_spawn(async move { remover.remove(id, &removed) });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Some(parent) = task.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                if this.scan_epoch != epoch {
-                    return;
-                }
-                if this.selected == Some(id) {
-                    this.selected = Some(parent);
-                }
-                this.ai_removed(std::slice::from_ref(&path));
-                if this.snap.refresh.is_some() {
-                    this.snap.removed.push(path.clone());
-                }
-                this.save_snapshot();
-                // The counters in the status bar lost the removed subtree as well.
-                if let Some(scan) = &this.scan {
-                    this.progress = scan.progress();
-                }
-                this.request_rows(cx);
-                this.request_map(cx);
-                this.refresh_stats(cx);
-                this.touch(P_HOVER | P_STATUS, cx);
-            });
-        })
-        .detach();
+        self.touch(P_TOOLBAR | P_STATUS, cx);
     }
+
+    /// Esc takes back the nearest thing, one per press: the page on top, the search, the field being
+    /// typed in; only then the scan.
+    pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.upd.open {
+            return self.toggle_about(cx);
+        }
+        let filter = self.filter.clone();
+        let cu = &self.ai.cu;
+        let mut typing = cu.composer.focus_handle(cx).is_focused(window);
+        for input in [&cu.key_input, &cu.agent_model_input, &cu.api_base_input, &cu.api_model_input].into_iter().chain(cu.rename.as_ref().map(|r| &r.1)) {
+            typing |= input.focus_handle(cx).is_focused(window);
+        }
+        // Also with the focus on a row it found.
+        if !typing && !self.filter_text.is_empty() {
+            self.filter_text.clear();
+            filter.update(cx, |s, cx| s.set_value("", window, cx));
+            return self.request_rows(cx);
+        }
+        if typing || filter.focus_handle(cx).is_focused(window) {
+            self.focus.focus(window, cx);
+        } else {
+            self.stop(cx);
+        }
+    }
+}
+
+pub fn copy_text(path: &Path, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(path.to_string_lossy().into_owned()));
 }

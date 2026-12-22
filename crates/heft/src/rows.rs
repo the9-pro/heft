@@ -21,10 +21,20 @@ pub struct RowsOpts {
     pub sort: SortKey,
     pub descending: bool,
     pub show_files: bool,
-    /// Lowercase name filter; empty means none.
+    /// Name filter (see `heft_core::fold_name`); empty means none.
     pub filter: String,
-    /// "Findings only": these nodes (marked ones and their ancestors), the name filter aside.
+    /// "Findings only": these nodes (marked ones and their ancestors); the name filter picks among them.
     pub only: Option<Arc<HashSet<NodeId>>>,
+    /// With a filter: folders the person opened (true) or closed (see `walk_filtered`).
+    pub toggled: Arc<HashMap<NodeId, bool>>,
+}
+
+/// What the modes measure (`Mode::pick`).
+#[derive(Copy, Clone, Default, PartialEq)]
+pub struct Totals {
+    pub size: u64,
+    pub allocated: u64,
+    pub files: u64,
 }
 
 /// Everything a table row shows, copied out of the tree so that painting never needs the lock.
@@ -35,15 +45,15 @@ pub struct RowData {
     pub is_dir: bool,
     pub error: bool,
     pub pending: bool,
+    /// A file with several names (hard links): its size is shown at one of them.
+    pub shared: bool,
     pub size: u64,
     pub allocated: u64,
     pub files: u64,
     pub dirs: u64,
     pub mtime: i64,
     /// Totals of the parent (the node's own for the root).
-    pub parent_size: u64,
-    pub parent_allocated: u64,
-    pub parent_files: u64,
+    pub parent: Totals,
 }
 
 impl RowData {
@@ -52,21 +62,20 @@ impl RowData {
             return None;
         }
         let n = tree.get(row.id);
-        let p = n.parent.map(|p| tree.get(p));
+        let p = n.parent.map_or(n, |p| tree.get(p));
         Some(RowData {
             row,
-            name: SharedString::from(n.name.to_string()),
+            name: crate::i18n::shown(n.name).into_owned().into(),
             is_dir: n.kind == NodeKind::Dir,
             error: n.flags.error,
             pending: n.flags.pending,
+            shared: n.flags.shared && n.kind == NodeKind::File,
             size: n.size,
             allocated: n.allocated,
             files: n.files,
             dirs: n.dirs,
             mtime: n.mtime,
-            parent_size: p.map_or(n.size, |p| p.size),
-            parent_allocated: p.map_or(n.allocated, |p| p.allocated),
-            parent_files: p.map_or(n.files, |p| p.files),
+            parent: Totals { size: p.size, allocated: p.allocated, files: p.files },
         })
     }
 
@@ -78,14 +87,13 @@ impl RowData {
             is_dir: row.expandable,
             error: false,
             pending: false,
+            shared: false,
             size: 0,
             allocated: 0,
             files: 0,
             dirs: 0,
             mtime: 0,
-            parent_size: 0,
-            parent_allocated: 0,
-            parent_files: 0,
+            parent: Totals::default(),
         }
     }
 }
@@ -102,6 +110,8 @@ struct CachedKids {
 #[derive(Default)]
 pub struct SortCache {
     key: Option<(SortKey, bool, bool)>,
+    /// Generation of the finished tree the order was made for.
+    settled: Option<u64>,
     dirs: HashMap<NodeId, CachedKids>,
 }
 
@@ -109,7 +119,7 @@ pub struct RowsOut {
     pub rows: Vec<Row>,
     /// Row of the selection, or of its nearest visible ancestor.
     pub sel_ix: Option<usize>,
-    pub root_size: u64,
+    pub root: Totals,
 }
 
 fn expandable(n: &NodeInfo, show_files: bool) -> bool {
@@ -148,57 +158,73 @@ fn sort_children(tree: &Tree, id: NodeId, o: &RowsOpts, keep: impl Fn(NodeId) ->
     v.into_iter().map(|x| (x.1, x.2)).collect()
 }
 
-struct Walk<'a> {
-    tree: &'a Tree,
-    o: &'a RowsOpts,
-    expanded: &'a HashSet<NodeId>,
-    cache: &'a mut SortCache,
-    /// The cached order may be reused (not while a scan changes modification times under us).
-    reuse: bool,
-    cancelled: &'a dyn Fn() -> bool,
-    out: Vec<Row>,
+/// Flatten depth first with a stack of our own: a chain of folders thousands of levels deep would
+/// overflow a thread's. `open` gives the children listed below a folder, `None` when it is closed.
+/// `None` when cancelled.
+fn walk(root: NodeId, can: bool, cancelled: &dyn Fn() -> bool, mut open: impl FnMut(NodeId, bool) -> Option<Kids>) -> Option<Vec<Row>> {
+    let kids = open(root, can);
+    let mut out = vec![Row { id: root, depth: 0, expandable: can, expanded: kids.is_some() }];
+    let mut stack: Vec<(Kids, usize)> = kids.map(|k| (k, 0)).into_iter().collect();
+    while !stack.is_empty() {
+        let depth = stack.len();
+        let (kids, next) = &mut stack[depth - 1];
+        let Some(&(id, can)) = kids.get(*next) else {
+            stack.pop();
+            continue;
+        };
+        *next += 1;
+        let below = if can { open(id, can) } else { None };
+        out.push(Row { id, depth: depth.min(u16::MAX as usize) as u16, expandable: can, expanded: below.is_some() });
+        if let Some(kids) = below {
+            if cancelled() {
+                return None;
+            }
+            stack.push((kids, 0));
+        }
+    }
+    Some(out)
 }
 
-impl Walk<'_> {
-    fn kids(&mut self, id: NodeId) -> Kids {
-        let n = self.tree.get(id);
-        let sig = (n.size, n.allocated, n.files, n.dirs, n.child_count);
-        if self.reuse {
-            if let Some(c) = self.cache.dirs.get(&id) {
-                if c.sig == sig {
-                    return c.kids.clone();
-                }
-            }
-        }
-        let kids: Kids = Arc::new(sort_children(self.tree, id, self.o, |_| true));
-        self.cache.dirs.insert(id, CachedKids { sig, kids: kids.clone() });
-        kids
+/// Sorted children of an expanded directory, from the cache while its totals did not change.
+/// `reuse`: the cached order may be used (not while a scan changes modification times under us).
+fn cached_kids(tree: &Tree, id: NodeId, o: &RowsOpts, cache: &mut SortCache, reuse: bool) -> Kids {
+    let n = tree.get(id);
+    let sig = (n.size, n.allocated, n.files, n.dirs, n.child_count);
+    if let Some(c) = cache.dirs.get(&id).filter(|c| reuse && c.sig == sig) {
+        return c.kids.clone();
     }
-
-    /// Emit the children of an expanded directory.
-    fn children(&mut self, id: NodeId, depth: u16) -> bool {
-        if (self.cancelled)() {
-            return false;
-        }
-        let kids = self.kids(id);
-        for &(c, can_expand) in kids.iter() {
-            let open = can_expand && self.expanded.contains(&c);
-            self.out.push(Row { id: c, depth, expandable: can_expand, expanded: open });
-            if open && !self.children(c, depth + 1) {
-                return false;
-            }
-        }
-        true
-    }
+    let kids: Kids = Arc::new(sort_children(tree, id, o, |_| true));
+    cache.dirs.insert(id, CachedKids { sig, kids: kids.clone() });
+    kids
 }
 
-/// Case-insensitive substring test; `needle` is already lowercase.
-fn contains_ci(name: &str, needle: &str) -> bool {
+/// With a filter every branch holding a match is open and lists only what leads to matches; a match
+/// with nothing matching inside is closed and lists everything it holds once opened. What the person
+/// opened or closed stays so, also when a scan or the assistant adds matches inside.
+fn walk_filtered(tree: &Tree, o: &RowsOpts, keep: &[bool], cancelled: &dyn Fn() -> bool) -> Option<Vec<Row>> {
+    let kept = |c: NodeId| keep.get(c.0 as usize).copied().unwrap_or(false);
+    let root = tree.root();
+    // Without a match the root has nothing to open.
+    let any = !sort_children(tree, root, o, kept).is_empty();
+    walk(root, any, cancelled, |id, can| {
+        let hits = if kept(id) { sort_children(tree, id, o, kept) } else { Vec::new() };
+        if !o.toggled.get(&id).copied().unwrap_or(!hits.is_empty()) {
+            return None;
+        }
+        if !hits.is_empty() {
+            return Some(Arc::new(hits));
+        }
+        can.then(|| Arc::new(sort_children(tree, id, o, |_| true)))
+    })
+}
+
+/// Case-insensitive substring test; `needle` went through `heft_core::fold_name`.
+pub fn contains_ci(name: &str, needle: &str) -> bool {
     if name.is_ascii() && needle.is_ascii() {
         let (h, n) = (name.as_bytes(), needle.as_bytes());
         n.is_empty() || h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
     } else {
-        name.to_lowercase().contains(needle)
+        heft_core::fold_name(name).contains(needle)
     }
 }
 
@@ -240,15 +266,6 @@ fn mark_matches(guard: &mut RwLockReadGuard<'_, Tree>, o: &RowsOpts, cancelled: 
     Some(keep)
 }
 
-/// With a filter every branch holding a match is shown expanded.
-fn walk_filtered(tree: &Tree, id: NodeId, depth: u16, o: &RowsOpts, keep: &[bool], out: &mut Vec<Row>) {
-    let kids = sort_children(tree, id, o, |c| keep.get(c.0 as usize).copied().unwrap_or(false));
-    out.push(Row { id, depth, expandable: expandable(&tree.get(id), o.show_files), expanded: !kids.is_empty() });
-    for (c, _) in kids {
-        walk_filtered(tree, c, depth + 1, o, keep, out);
-    }
-}
-
 /// Ancestors of `id` up to the root (excluding `id`).
 pub fn ancestors(tree: &Tree, id: NodeId) -> Vec<NodeId> {
     let mut v = Vec::new();
@@ -279,38 +296,41 @@ pub fn build(
         cache.dirs.clear();
         cache.key = Some(key);
     }
+    // A scan ends by moving sizes between the names of linked files, which can leave the totals above
+    // them as they were.
+    if !scanning && cache.settled != Some(guard.generation()) {
+        cache.dirs.clear();
+        cache.settled = Some(guard.generation());
+    }
     let rows = if let Some(only) = &o.only {
         let tree: &Tree = guard;
         let mut keep = vec![false; tree.len()];
-        keep[0] = true;
         let len = keep.len();
-        for id in only.iter().filter(|id| (id.0 as usize) < len && !tree.is_removed(**id)) {
-            keep[id.0 as usize] = true;
+        for &id in only.iter().filter(|id| (id.0 as usize) < len && !tree.is_removed(**id)) {
+            if !contains_ci(tree.get(id).name, &o.filter) {
+                continue;
+            }
+            let mut cur = Some(id);
+            while let Some(c) = cur.filter(|c| !keep[c.0 as usize]) {
+                keep[c.0 as usize] = true;
+                cur = tree.get(c).parent;
+            }
         }
-        let mut out = Vec::new();
-        walk_filtered(tree, root, 0, o, &keep, &mut out);
-        out
+        keep[0] = true;
+        walk_filtered(tree, o, &keep, cancelled)?
     } else if o.filter.is_empty() {
         let tree: &Tree = guard;
-        let n = tree.get(root);
-        let can = expandable(&n, o.show_files);
-        let open = can && expanded.contains(&root);
         let reuse = !(scanning && o.sort == SortKey::Modified);
-        let mut w = Walk { tree, o, expanded, cache, reuse, cancelled, out: Vec::new() };
-        w.out.push(Row { id: root, depth: 0, expandable: can, expanded: open });
-        if open && !w.children(root, 1) {
-            return None;
-        }
-        let rows = w.out;
+        let rows = walk(root, expandable(&tree.get(root), o.show_files), cancelled, |id, can| {
+            (can && expanded.contains(&id)).then(|| cached_kids(tree, id, o, cache, reuse))
+        })?;
         if cache.dirs.len() > expanded.len() + 64 {
             cache.dirs.retain(|id, _| expanded.contains(id));
         }
         rows
     } else {
         let keep = mark_matches(guard, o, cancelled)?;
-        let mut out = Vec::new();
-        walk_filtered(guard, root, 0, o, &keep, &mut out);
-        out
+        walk_filtered(guard, o, &keep, cancelled)?
     };
     let tree: &Tree = guard;
     let sel_ix = selected.and_then(|sel| {
@@ -326,5 +346,6 @@ pub fn build(
         }
         best.map(|b| b.0)
     });
-    Some(RowsOut { rows, sel_ix, root_size: tree.get(root).size })
+    let n = tree.get(root);
+    Some(RowsOut { rows, sel_ix, root: Totals { size: n.size, allocated: n.allocated, files: n.files } })
 }

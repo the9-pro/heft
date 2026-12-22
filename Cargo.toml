@@ -4,7 +4,7 @@ members = ["crates/heft-core", "crates/heft-i18n", "crates/dsh-qjs", "crates/dsh
 default-members = ["crates/heft"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"

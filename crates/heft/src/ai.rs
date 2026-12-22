@@ -87,6 +87,8 @@ pub struct MarkSet {
     pub by_node: HashMap<NodeId, u16>,
     /// Marked nodes and all their ancestors: the "Findings only" filter.
     pub keep: Arc<HashSet<NodeId>>,
+    /// Looked up in a finished tree: a path without a node will not turn up later.
+    pub complete: bool,
     /// Nodes of each suggestion, for "Show" and clicks on paths.
     pub by_sugg: HashMap<u64, Vec<NodeId>>,
     pub node_of: HashMap<PathBuf, NodeId>,
@@ -98,7 +100,7 @@ impl MarkSet {
     }
 }
 
-fn build_marks(tree: &Tree, st: &AiState) -> MarkSet {
+pub(crate) fn build_marks(tree: &Tree, st: &AiState) -> MarkSet {
     let mut m = MarkSet::default();
     let mut keep = HashSet::new();
     let mut put = |m: &mut MarkSet, path: &PathBuf, mark: u16| -> Option<NodeId> {
@@ -135,7 +137,7 @@ fn build_marks(tree: &Tree, st: &AiState) -> MarkSet {
 }
 
 /// A cheap fingerprint of what the marks depend on.
-fn marks_sig(st: &AiState) -> u64 {
+pub(crate) fn marks_sig(st: &AiState) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for s in &st.suggestions {
         (s.id, s.dismissed, s.verdict, &s.paths, &s.title).hash(&mut h);
@@ -164,6 +166,8 @@ pub struct AiUi {
     pub open_reason: HashSet<u64>,
     pub open_paths: HashSet<u64>,
     pub keep_open: bool,
+    /// The list of hidden groups is open.
+    pub hidden_open: bool,
     /// Suggestion whose paths are outlined on the map ("Show").
     pub show: Option<u64>,
     /// The chat is shown in the panel instead of the insights.
@@ -202,6 +206,7 @@ impl AiUi {
             open_reason: HashSet::new(),
             open_paths: HashSet::new(),
             keep_open: false,
+            hidden_open: false,
             show: None,
             chat: false,
             cu,
@@ -253,7 +258,7 @@ impl HeftApp {
                 self.ai.tip_closing = None;
                 self.ai.tips_gone.insert(id);
                 self.ai.hub.dismiss_tip(id);
-                self.touch(P_ROOT, cx);
+                self.touch(P_ROOT | P_AI, cx);
             }
         }
     }
@@ -268,7 +273,15 @@ impl HeftApp {
         let sig = marks_sig(&self.ai.st);
         if sig != self.ai.marks_sig {
             self.ai.marks_sig = sig;
-            let live: HashSet<u64> = self.ai.st.suggestions.iter().filter(|s| !s.dismissed).map(|s| s.id).collect();
+            // A tick is for what the person saw: not for a card that says "careful" by now, or holds more.
+            let before: HashMap<u64, &heft_ai::Suggestion> = old.suggestions.iter().map(|s| (s.id, s)).collect();
+            let same = |s: &heft_ai::Suggestion| {
+                before.get(&s.id).is_some_and(|b| {
+                    let had: HashSet<&PathBuf> = b.paths.iter().collect();
+                    s.verdict as u8 <= b.verdict as u8 && s.paths.iter().all(|p| had.contains(p))
+                })
+            };
+            let live: HashSet<u64> = self.ai.st.suggestions.iter().filter(|s| !s.dismissed && s.verdict != Verdict::Keep && same(s)).map(|s| s.id).collect();
             self.ai.checked.retain(|id| live.contains(id));
             self.request_marks(cx);
         }
@@ -288,9 +301,10 @@ impl HeftApp {
         let (seq, epoch) = (self.ai.marks_seq, self.scan_epoch);
         let tree = scan.tree().clone();
         let st = self.ai.st.clone();
-        let task = cx.background_spawn(async move { build_marks(&tree.read(), &st) });
+        let complete = scan.is_finished();
+        let task = cx.background_spawn(async move { crate::crash::guard(|| MarkSet { complete, ..build_marks(&tree.read(), &st) }) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let marks = task.await;
+            let Some(marks) = task.await else { return };
             let _ = this.update(cx, |this, cx| {
                 if this.ai.marks_seq != seq || this.scan_epoch != epoch {
                     return;
@@ -307,12 +321,23 @@ impl HeftApp {
         .detach();
     }
 
-    /// Keep the hub's tree in sync: scan start, finish, removals, home.
+    /// Another folder is opened: nothing ticked, unfolded or hidden for the last one stays.
+    pub fn ai_forget(&mut self) {
+        let ai = &mut self.ai;
+        ai.checked.clear();
+        ai.open_reason.clear();
+        ai.open_paths.clear();
+        ai.tips_gone.clear();
+        ai.tip_closing = None;
+        ai.show = None;
+    }
+
+    /// Keep the hub's tree in sync: scan start, finish, home.
     pub fn ai_sync_scan(&mut self) {
         let tree = self.scan.as_ref().map(|s| s.tree().clone());
         let finished = self.scan.as_ref().is_some_and(|s| s.is_finished());
         *self.ai.host.tree.lock() = tree.clone();
-        self.ai.hub.set_scan(tree, finished);
+        self.ai.hub.show_scan(tree.as_ref().and(self.root_path.clone()), tree, finished);
     }
 
     /// The scan just ended (or a snapshot was opened): the demo fills its
@@ -322,7 +347,7 @@ impl HeftApp {
         self.ai_start_script(cx);
         if self.ai.demo && self.ai.hub.state().suggestions.is_empty() {
             self.ai_fill_demo(cx);
-        } else if !self.ai.marks.by_node.is_empty() || !self.ai.st.suggestions.is_empty() {
+        } else if !self.ai.marks.by_node.is_empty() || !self.ai.st.suggestions.is_empty() || !self.ai.st.highlights.is_empty() {
             // Node ids of a rescan differ: resolve again.
             self.request_marks(cx);
         }
@@ -347,10 +372,8 @@ impl HeftApp {
         self.ai_open_chat(window, cx);
     }
 
-    pub fn ai_ask_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(p) = self.node_path(id) {
-            self.ai_ask(crate::i18n::t("ask-folder"), Some(p), window, cx);
-        }
+    pub fn ai_ask_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.ai_ask(crate::i18n::t("ask-folder"), Some(path), window, cx);
     }
 
     pub fn ai_dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -364,15 +387,25 @@ impl HeftApp {
 
     /// Select a path in the tree (expanding to it), resolving it if the marks do not know it.
     pub fn ai_reveal(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
-        let id = self.ai.marks.node_of.get(path).copied().or_else(|| self.with_tree(|t| find_path(t, path)).flatten());
-        if let Some(id) = id {
-            self.reveal_in_tree(id, cx);
+        if let Some(&id) = self.ai.marks.node_of.get(path) {
+            return self.reveal_in_tree(id, cx);
         }
+        let (path, epoch) = (path.to_path_buf(), self.scan_epoch);
+        let Some(task) = self.read_tree(cx, move |t| find_path(t, &path)) else { return };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Some(id) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.scan_epoch == epoch {
+                        this.reveal_in_tree(id, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// The person removed these: tell the hub.
     pub fn ai_removed(&mut self, paths: &[PathBuf]) {
         self.ai.hub.paths_removed(paths);
-        self.ai_sync_scan();
     }
 }

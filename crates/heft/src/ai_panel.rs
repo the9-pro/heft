@@ -58,8 +58,19 @@ impl HeftApp {
         [1., 0.55, 0.25, 0.55][(self.ai.pulse % 4) as usize]
     }
 
+    /// Text of the chip while the assistant does not work.
+    pub fn ai_chip_label(&self) -> String {
+        let freeable = self.ai.freeable();
+        match self.ai.st.status.phase {
+            Phase::Error => t("ai-chip-error").to_string(),
+            _ if freeable > 0 => crate::i18n::tf("ai-chip-freeable", &[("size", crate::i18n::Arg::Str(&size_text(freeable)))]),
+            _ => t("ai-chip").to_string(),
+        }
+    }
+
     /// The only always-visible trace of the assistant: state, live status, or the freeable total.
-    pub fn render_ai_chip(&mut self, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// `short`: only the icon, there is no room; the text goes to the tooltip.
+    pub fn render_ai_chip(&mut self, short: bool, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
         let s = &self.ai.st.status;
         let freeable = self.ai.freeable();
         let (icon_c, text_c) = match s.phase {
@@ -93,18 +104,18 @@ impl HeftApp {
             Phase::Working => {
                 let text = if s.text.is_empty() { t("ai-thinking").to_string() } else { crate::ai_labels::status_line(&s.text) };
                 chip.child(dot(p.accent.opacity(self.pulse_alpha()), 6.))
-                    .child(div().min_w_0().truncate().child(text))
-                    .when(s.steps > 0, |d| d.child(div().flex_none().text_color(p.text3).child(format!("{}", s.steps))))
+                    .when(!short, |d| d.child(div().min_w_0().truncate().child(text)))
+                    .when(!short && s.steps > 0, |d| d.child(div().flex_none().text_color(p.text3).child(format!("{}", s.steps))))
             }
-            Phase::Error => chip.child(div().min_w_0().truncate().child(t("ai-chip-error").to_string())),
-            _ if freeable > 0 => chip.child(div().font_weight(FontWeight::MEDIUM).child(crate::i18n::tf("ai-chip-freeable", &[("size", crate::i18n::Arg::Str(&size_text(freeable)))]))),
-            _ => chip.child(t("ai-chip")),
+            _ if short => chip,
+            _ => chip.child(div().min_w_0().truncate().when(freeable > 0, |d| d.font_weight(FontWeight::MEDIUM)).child(self.ai_chip_label())),
         };
         // The offer to analyse again waits in the closed panel.
         let chip = chip.when(self.snap.offer && !self.settings.ai_panel, |d| d.child(dot(p.accent, 6.)));
         let tip = match s.phase {
             Phase::Error | Phase::Starting if !s.text.is_empty() => s.text.clone(),
             Phase::Offline => t("ai-offline-tip").to_string(),
+            _ if short && s.phase != Phase::Working => self.ai_chip_label(),
             _ => t("ai-insights").to_string(),
         };
         chip.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -142,6 +153,7 @@ impl HeftApp {
             .min_h_0()
             .overflow_y_scroll()
             .children(self.render_offer(&p, cx))
+            .children(self.render_panel_tip(cx))
             .child(self.ai_header(&p, cx))
             .children(self.ai_space(&p, cx))
             .child(self.ai_groups(&p, cx));
@@ -155,7 +167,19 @@ impl HeftApp {
         let parts = [Verdict::Safe, Verdict::ProbablySafe, Verdict::Review].map(|v| (v, st.reclaimable(v)));
         let flagged: u64 = parts.iter().map(|x| x.1).sum();
         let mut el = v_flex().px(px(14.)).pt(px(14.)).pb(px(14.)).gap(px(10.)).border_b_1().border_color(p.divider);
-        if s.phase == Phase::Working {
+        // A question asked while the assistant starts: said at once, and it can be taken back.
+        let waiting = s.phase != Phase::Working && self.ai.cu.snap.waiting;
+        let ask_key = self.ai.cu.snap.needs_key();
+        if waiting {
+            el = el.child(
+                h_flex()
+                    .gap_2()
+                    .text_size(px(12.))
+                    .child(dot(p.accent, 7.))
+                    .child(div().flex_1().min_w_0().text_color(p.text).child(t("ai-waiting")))
+                    .child(Button::new("ai-stop").xsmall().outline().label(t("ai-stop")).on_click(cx.listener(|this, _, _, _| this.ai.hub.stop()))),
+            );
+        } else if s.phase == Phase::Working {
             el = el.child(
                 h_flex()
                     .gap_2()
@@ -179,6 +203,8 @@ impl HeftApp {
             let c = if s.phase == Phase::Error { p.warn } else { p.text2 };
             el = el.child(
                 h_flex()
+                    .id("ai-status")
+                    .when(ask_key, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.chat_sheet(crate::ai_chat::Sheet::Settings, cx))))
                     .gap_2()
                     .px(px(8.))
                     .py(px(6.))
@@ -191,7 +217,7 @@ impl HeftApp {
             );
         }
         if flagged == 0 {
-            if s.phase == Phase::Working {
+            if waiting || s.phase == Phase::Working {
                 return el;
             }
             let quick = |id: &'static str, label: &'static str| {
@@ -228,6 +254,16 @@ impl HeftApp {
                             this.touch(P_AI, cx);
                         })),
                 )
+                // Automatic may have picked Claude Code or Codex: say who gets the names before the first turn.
+                .children(crate::ai_chat_backend::via_line(&self.ai.cu.snap).map(|via| {
+                    div()
+                        .id("ai-analyze-via")
+                        .text_size(px(11.5))
+                        .text_color(p.text3)
+                        .cursor_pointer()
+                        .child(crate::i18n::tf("ai-analyze-via", &[("via", crate::i18n::Arg::Str(&via))]))
+                        .on_click(cx.listener(|this, _, _, cx| this.chat_sheet(crate::ai_chat::Sheet::Settings, cx)))
+                }))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -308,15 +344,13 @@ impl HeftApp {
     /// "Selected 3 · 51 GB" and the only way to remove anything from here: the person's click.
     fn ai_footer(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
         if self.ai.checked.is_empty() {
-            return None;
+            let r = &self.removal;
+            return (!r.paths.is_empty()).then(|| {
+                let text = crate::i18n::tf("ai-removing", &[("n", (r.done + 1).min(r.total).into()), ("total", r.total.into())]);
+                div().flex_none().px(px(14.)).py(px(10.)).border_t_1().border_color(p.divider).bg(p.card).text_size(px(12.)).text_color(p.text2).child(text)
+            });
         }
-        let (n, bytes) = self
-            .ai
-            .st
-            .suggestions
-            .iter()
-            .filter(|s| self.ai.checked.contains(&s.id))
-            .fold((0, 0), |(n, b), s| (n + s.paths.len(), b + s.bytes));
+        let (n, bytes) = self.ai.st.picked(|s| self.ai.checked.contains(&s.id));
         Some(
             h_flex()
                 .flex_none()

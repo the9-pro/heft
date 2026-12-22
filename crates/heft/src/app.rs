@@ -6,15 +6,15 @@
 //! only the parts they affect.
 
 use crate::parts::{Part, PartKind, Parts};
-use crate::rows::{Row, RowData, SortCache};
+use crate::rows::{Row, RowData, SortCache, Totals};
 use crate::state::Settings;
 use crate::tm_layout::TmLayout;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
-use heft_core::platform::{self, Volume};
+use heft_core::platform;
 use heft_core::{ExtStat, NodeId, Progress, Scan, ScanOptions, Tree};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -46,6 +46,10 @@ pub enum Elev {
     Reading,
     Done,
     Declined,
+    /// The helper did not start, though the user did not decline.
+    Failed,
+    /// An update waits for a restart: the helper would be the new version.
+    Restart,
 }
 
 /// What the scan has produced so far; a cheap stand-in for the tree generation.
@@ -57,14 +61,21 @@ pub struct HeftApp {
     pub settings: Settings,
     pub scan: Option<Scan>,
     pub root_path: Option<PathBuf>,
+    /// The root is not there or its drive is not connected (see `missing`).
+    pub root_missing: bool,
     pub progress: Progress,
     pub disk: Option<(u64, u64)>,
-    pub volumes: Vec<Volume>,
+    pub start: crate::start::StartUi,
+    disk_seq: u64,
     pub expanded: Arc<HashSet<NodeId>>,
+    /// Folders opened (true) or closed by hand under a filter (see `rows::walk_filtered`).
+    pub toggled: Arc<HashMap<NodeId, bool>>,
     // Rows: the latest finished background build.
     pub rows: Arc<Vec<Row>>,
     pub sel_ix: Option<usize>,
-    pub root_size: u64,
+    pub root_totals: Totals,
+    /// `rows` are those of the finished tree: when there are none, there is nothing to show.
+    pub rows_done: bool,
     pub rows_seq: u64,
     pub rows_latest: Arc<AtomicU64>,
     pub rows_cache: Arc<Mutex<SortCache>>,
@@ -81,6 +92,7 @@ pub struct HeftApp {
     pub selected: Option<NodeId>,
     /// Rows whose removal is running on disk (shown dimmed until it ends).
     pub deleting: std::collections::HashSet<NodeId>,
+    pub removal: crate::removal::Removal,
     pub scroll: UniformListScrollHandle,
     pub focus: FocusHandle,
     pub filter: Entity<InputState>,
@@ -89,6 +101,9 @@ pub struct HeftApp {
     pub top_files: Vec<(NodeId, u64, String)>,
     pub exts: Vec<ExtStat>,
     pub stats_sig: Option<Sig>,
+    /// A statistics job is running / another one is wanted when it returns.
+    stats_busy: bool,
+    stats_again: bool,
     pub col_drag: Option<(usize, f32, f32)>,
     pub split_drag: Option<(f32, f32)>,
     // Treemap.
@@ -113,14 +128,22 @@ pub struct HeftApp {
     pub hover: Option<(usize, Point<Pixels>)>,
     pub hover_path: String,
     pub win_size: (f32, f32),
+    /// The window was moved or resized since `window_tick` looked.
+    pub win_moved: bool,
     /// Bumped by every start_scan; background results carrying NodeIds check it.
     pub scan_epoch: u64,
+    /// The window is minimised or otherwise not on screen: rows and the map wait.
+    pub hidden: bool,
     pub elev: Elev,
     pub elev_at: Instant,
     /// Re-read the failed folders as soon as the running scan ends.
     pub pending_rescan: bool,
     start_seq: u64,
     pub native_menu: bool,
+    /// The row (in the scan of that epoch) the system has no menu for: ours is shown there.
+    pub own_menu_for: Option<(u64, NodeId)>,
+    /// Items being watched after an Explorer menu command, see `watch_gone`.
+    pub watched: HashSet<PathBuf>,
     status_sig: Sig,
     status_at: Instant,
     pub pulse: u8,
@@ -138,8 +161,8 @@ impl HeftApp {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("search-placeholder")));
         let sub = cx.subscribe(&filter, |this: &mut Self, input, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                this.filter_text = input.read(cx).value().to_lowercase();
-                this.request_rows(cx);
+                this.filter_text = heft_core::fold_name(&input.read(cx).value());
+                this.refilter(cx);
             }
         });
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
@@ -148,11 +171,32 @@ impl HeftApp {
             this.request_map(cx);
             this.touch(P_ALL, cx);
         });
+        // Space was freed or taken in another window meanwhile.
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.request_disk(cx);
+            }
+        });
+        let quit = cx.on_app_quit(|this, _| {
+            this.before_quit();
+            async {}
+        });
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| weak.update(cx, |this, _| this.may_close()).unwrap_or(true));
+        let moved = cx.observe_window_bounds(window, |this, _, _| this.win_moved = true);
         let poll = cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
                 let alive = this.update_in(cx, |this, window, cx| {
+                    this.hidden = !window.is_visible();
+                    this.window_tick(window, cx);
                     this.tick(cx);
+                    this.removal_tick(window, cx);
+                    if let Some(folder) = crate::crash_mark::take_left_out() {
+                        let log = crate::crash::log_path().display().to_string();
+                        let text = crate::i18n::tf("crash-folder-left-out", &[("folder", crate::i18n::Arg::Str(&folder)), ("log", crate::i18n::Arg::Str(&log))]);
+                        window.push_notification(gpui_kit::component::notification::Notification::warning(text).autohide(false), cx);
+                    }
                     // A background job or thread panicked and was caught: say so, the rest goes on.
                     if let Some(e) = crate::crash::take_caught() {
                         let log = crate::crash::log_path();
@@ -189,16 +233,21 @@ impl HeftApp {
             me: cx.entity_id(),
             parts,
             win_size: settings.window,
+            win_moved: false,
             settings,
             scan: None,
             root_path: None,
+            root_missing: false,
             progress: Progress::default(),
             disk: None,
-            volumes: Vec::new(),
+            start: Default::default(),
+            disk_seq: 0,
             expanded: Arc::default(),
+            toggled: Arc::default(),
             rows: Arc::default(),
             sel_ix: None,
-            root_size: 0,
+            root_totals: Totals::default(),
+            rows_done: false,
             rows_seq: 0,
             rows_latest: Arc::default(),
             rows_cache: Arc::default(),
@@ -211,6 +260,7 @@ impl HeftApp {
             need_fill: false,
             selected: None,
             deleting: Default::default(),
+            removal: Default::default(),
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
             filter,
@@ -219,6 +269,8 @@ impl HeftApp {
             top_files: Vec::new(),
             exts: Vec::new(),
             stats_sig: None,
+            stats_busy: false,
+            stats_again: false,
             col_drag: None,
             split_drag: None,
             map_root: None,
@@ -236,11 +288,14 @@ impl HeftApp {
             hover: None,
             hover_path: String::new(),
             scan_epoch: 0,
+            hidden: false,
             elev: Elev::Idle,
             elev_at: now,
             pending_rescan: false,
             start_seq: 0,
             native_menu: cfg!(windows),
+            own_menu_for: None,
+            watched: HashSet::new(),
             status_sig: Sig::default(),
             status_at: now,
             pulse: 0,
@@ -250,9 +305,9 @@ impl HeftApp {
             upd: Default::default(),
             _poll: poll,
             _chat_poll: chat_poll,
-            _subs: std::iter::once(sub).chain([appearance]).chain(ai_subs).collect(),
+            _subs: std::iter::once(sub).chain([appearance, activation, quit, moved]).chain(ai_subs).collect(),
         };
-        app.load_volumes(cx);
+        app.load_drives(true, cx);
         match start {
             Some(p) => app.start_scan(p, cx),
             None => app.open_last(cx),
@@ -301,18 +356,6 @@ impl HeftApp {
         guard.map(|t| f(&t))
     }
 
-    fn load_volumes(&mut self, cx: &mut Context<Self>) {
-        let vols = cx.background_spawn(async move { crate::start::list_volumes() });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let v = vols.await;
-            let _ = this.update(cx, |this, cx| {
-                this.volumes = v;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// Open `path`: from its snapshot when there is one (refreshed in the
     /// background), else scan it. Resolving the path asks the disk, which can
     /// take seconds on a sleeping drive or a dead network share, so that is
@@ -325,6 +368,9 @@ impl HeftApp {
     /// At start without a folder: the last one, when it has a snapshot.
     fn open_last(&mut self, cx: &mut Context<Self>) {
         let Some(last) = self.settings.recent.first().map(PathBuf::from) else { return };
+        if crate::crash_mark::skips(&last) {
+            return;
+        }
         let task = cx.background_spawn(async move { crate::snapshot::exists(&last).then_some(last) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(p) = task.await {
@@ -342,6 +388,7 @@ impl HeftApp {
     fn open_root(&mut self, path: PathBuf, kept: bool, cx: &mut Context<Self>) {
         self.start_seq += 1;
         let seq = self.start_seq;
+        self.start.opening = Some(crate::start::Opening::new(&path));
         let task = cx.background_spawn(async move {
             let path = platform::real_path(&path).unwrap_or(path);
             // A file (dropped onto the window): scan the folder it is in.
@@ -349,13 +396,16 @@ impl HeftApp {
                 Some(dir) if path.is_file() => dir.to_path_buf(),
                 _ => path,
             };
-            let kept = if kept { crate::snapshot::open(&path, true) } else { Default::default() };
-            (path, kept)
+            // A snapshot that cannot even be read without a panic: scan as if there was none.
+            let kept = if kept { crate::crash::guard(|| crate::snapshot::open(&path, true)).unwrap_or_default() } else { Default::default() };
+            let missing = crate::missing::is_missing(&path);
+            (path, kept, missing)
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let (path, kept) = task.await;
+            let (path, kept, missing) = task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.start_seq == seq {
+                    this.root_missing = missing;
                     this.begin_scan(path, kept, cx);
                 } else if let Some((scan, _)) = kept.scan {
                     drop_in_background(Some(scan));
@@ -366,6 +416,7 @@ impl HeftApp {
     }
 
     fn begin_scan(&mut self, path: PathBuf, kept: crate::snapshot::Opened, cx: &mut Context<Self>) {
+        self.start.opening = None;
         // Does no I/O on this thread, and the root is always node 0.
         let (scan, meta) = match kept.scan {
             Some((scan, meta)) => (scan, Some(meta)),
@@ -374,15 +425,23 @@ impl HeftApp {
         self.progress = scan.progress();
         let root = NodeId(0);
         drop_in_background(self.scan.replace(scan));
-        self.root_path = Some(path.clone());
+        if self.root_path.replace(path.clone()).as_ref() != Some(&path) {
+            self.settings.findings_only = false;
+            self.ai_forget();
+        }
         crate::crash::set_root(Some(path.clone()));
-        self.settings.push_recent(&path);
-        self.settings.save();
+        // A path that is not there is not worth the list; one already in it may come back.
+        if !self.root_missing {
+            self.settings.push_recent(&path);
+            self.settings.save();
+        }
         self.expanded = Arc::new(HashSet::from([root]));
+        self.toggled = Arc::default();
         self.selected = Some(root);
         self.sel_ix = Some(0);
         self.seen.clear();
         self.rows = Arc::new(vec![Row { id: root, depth: 0, expandable: false, expanded: false }]);
+        self.rows_done = false;
         self.rows_cache = Arc::default();
         // A new scan starts at generation 0 again: old totals must not match.
         self.legend_cache = Arc::default();
@@ -393,6 +452,8 @@ impl HeftApp {
         self.exts.clear();
         self.stats_sig = None;
         self.scan_epoch += 1;
+        // Ids of the old tree would mark other rows of the new one.
+        self.deleting.clear();
         self.map_root = None;
         self.set_tm(None, None, cx);
         self.disk = None;
@@ -415,21 +476,23 @@ impl HeftApp {
             self.snap.refresh = Some(Scan::start(path, ScanOptions::default()));
             self.ai_scan_finished(cx);
         }
+        self.mark_deleting(cx);
         self.request_disk(cx);
         self.request_rows(cx);
         self.request_map(cx);
         self.touch(P_ALL, cx);
     }
 
-    /// Free space of the volume, asked in the background.
+    /// Free space of the volume, asked in the background; the latest question wins.
     pub fn request_disk(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.root_path.clone() else { return };
-        let epoch = self.scan_epoch;
+        self.disk_seq += 1;
+        let seq = self.disk_seq;
         let disk = cx.background_spawn(async move { platform::disk_space(&path) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let d = disk.await;
             let _ = this.update(cx, |this, cx| {
-                if this.scan_epoch == epoch {
+                if this.disk_seq == seq && this.disk != d {
                     this.disk = d;
                     this.touch(P_STATUS, cx);
                 }
@@ -441,31 +504,37 @@ impl HeftApp {
     /// Back to the start screen with the volume cards (refreshed).
     pub fn go_home(&mut self, cx: &mut Context<Self>) {
         self.start_seq += 1;
+        self.start.opening = None;
         drop_in_background(self.scan.take());
         drop_in_background(self.snap.refresh.take());
         self.snap = Default::default();
         self.root_path = None;
+        self.ai_forget();
+        self.deleting.clear();
+        self.disk_seq += 1;
         crate::crash::set_root(None);
         self.scan_epoch += 1;
         self.rows = Arc::default();
         self.seen.clear();
         self.set_tm(None, None, cx);
         self.ai_sync_scan();
-        self.load_volumes(cx);
+        self.load_drives(true, cx);
         self.touch(P_ALL, cx);
     }
 
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = self.root_path.clone() {
-            self.open_root(p, false, cx);
+        let Some(p) = self.root_path.clone() else { return };
+        if self.snap.shown.is_some() {
+            // Its folder may not be there: keep what is known of it while looking (again). A refresh
+            // that is being swapped in is fresh enough.
+            if !self.snap.swapping {
+                self.snap.retries = 0;
+                drop_in_background(self.snap.refresh.replace(Scan::start(p, ScanOptions::default())));
+                self.touch(P_TOOLBAR | P_STATUS, cx);
+            }
+            return;
         }
-    }
-
-    pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = &self.scan {
-            s.cancel();
-        }
-        self.touch(P_TOOLBAR | P_STATUS, cx);
+        self.open_root(p, false, cx);
     }
 
     pub fn choose_folder(&mut self, cx: &mut Context<Self>) {
@@ -487,16 +556,14 @@ impl HeftApp {
     /// The 100 ms timer. Notifies nothing unless something changed.
     fn tick(&mut self, cx: &mut Context<Self>) {
         let _slow = crate::perf::Slow::new("tick");
-        if (self.win_size.0 - self.settings.window.0).abs() > 1. || (self.win_size.1 - self.settings.window.1).abs() > 1. {
-            self.settings.window = self.win_size;
-            self.settings.save();
-        }
         self.ai_tick(cx);
         self.version_tick(cx);
         self.update_tick(cx);
         self.snap_tick(cx);
+        self.start_tick(cx);
         let Some(scan) = &self.scan else { return };
         let p = scan.progress();
+        crate::crash_mark::calm(p.finished && self.snap.refresh.is_none());
         let sig: Sig = (p.files, p.dirs, p.errors, p.finished);
         let flipped = p.finished != self.progress.finished;
         if flipped || (sig != self.status_sig || !p.finished) && self.status_at.elapsed() >= Duration::from_millis(250) {
@@ -506,20 +573,16 @@ impl HeftApp {
             self.progress = p;
             self.touch(if flipped { P_STATUS | P_TOOLBAR } else { P_STATUS }, cx);
             if flipped && self.progress.finished {
-                if !self.progress.cancelled {
-                    self.snap.taken = crate::snapshot::now();
-                    self.save_snapshot();
-                }
-                self.ai_scan_finished(cx);
+                self.scan_ended(cx);
             }
         }
         // A filtered rebuild walks the whole arena: refresh it less often.
         let every = if self.filter_text.is_empty() && !self.settings.findings_only { 300 } else { 1500 };
-        if sig != self.rows_sig && (flipped || self.rows_at.elapsed() >= Duration::from_millis(every)) {
+        if !self.hidden && sig != self.rows_sig && (flipped || self.rows_at.elapsed() >= Duration::from_millis(every)) {
             self.rows_sig = sig;
             self.request_rows(cx);
         }
-        if sig != self.tm_sig && (flipped || self.tm_at.elapsed() >= Duration::from_millis(500)) {
+        if !self.hidden && sig != self.tm_sig && (flipped || self.tm_at.elapsed() >= Duration::from_millis(500)) {
             self.tm_sig = sig;
             self.request_map(cx);
         }
@@ -530,12 +593,17 @@ impl HeftApp {
             self.elev = Elev::Done;
             self.touch(P_STATUS, cx);
         }
+        // The tree was locked when the pointer came to this block of the map: its name is still missing.
+        if let Some((_, at)) = self.hover.filter(|_| self.hover_path.is_empty()) {
+            self.hover_at(Some(at), cx);
+        }
         if self.need_fill {
             self.need_fill = false;
             self.touch(P_TABLE, cx);
         }
         if sig.3 && self.stats_sig != Some(sig) {
             self.stats_sig = Some(sig);
+            self.check_missing(cx);
             self.refresh_stats(cx);
         }
     }
@@ -543,28 +611,22 @@ impl HeftApp {
     /// Recompute "Top files" and "Extensions" on a background thread.
     pub fn refresh_stats(&mut self, cx: &mut Context<Self>) {
         let Some(scan) = &self.scan else { return };
+        if self.stats_busy {
+            self.stats_again = true;
+            return;
+        }
+        self.stats_busy = true;
         let tree = scan.tree().clone();
         let epoch = self.scan_epoch;
-        let task = cx.background_spawn(async move {
-            let t = tree.read();
-            let root = t.root_path().to_path_buf();
-            let top: Vec<_> = t
-                .largest_files(200)
-                .into_iter()
-                .map(|id| {
-                    let p = t.path(id);
-                    let rel = p.strip_prefix(&root).unwrap_or(&p).to_string_lossy().into_owned();
-                    (id, t.get(id).size, rel)
-                })
-                .collect();
-            (top, t.extension_stats())
-        });
+        let task = cx.background_spawn(async move { crate::crash::guard(|| stats(&tree.read())) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let (top, exts) = task.await;
+            let done = task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.scan_epoch != epoch {
-                    return;
+                this.stats_busy = false;
+                if std::mem::take(&mut this.stats_again) {
+                    this.refresh_stats(cx);
                 }
+                let Some((top, exts)) = done.filter(|_| this.scan_epoch == epoch) else { return };
                 this.top_files = top;
                 this.exts = exts;
                 if this.tab != Tab::Tree {
@@ -576,6 +638,23 @@ impl HeftApp {
     }
 }
 
+/// The largest files and the totals per extension.
+pub(crate) type Stats = (Vec<(NodeId, u64, String)>, Vec<ExtStat>);
+
+pub(crate) fn stats(t: &Tree) -> Stats {
+    let root = t.root_path().to_path_buf();
+    let top = t
+        .largest_files(200)
+        .into_iter()
+        .map(|id| {
+            let p = t.path(id);
+            let rel = p.strip_prefix(&root).unwrap_or(&p).to_string_lossy().into_owned();
+            (id, t.get(id).size, rel)
+        })
+        .collect();
+    (top, t.extension_stats())
+}
+
 impl HeftApp {
     /// Switch the interface language now ("" = the system's) and remember it.
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -585,6 +664,8 @@ impl HeftApp {
         self.settings.lang = code.to_string();
         self.settings.save();
         crate::i18n::component_locale();
+        #[cfg(target_os = "macos")]
+        crate::mac_menu::set(cx);
         self.filter.update(cx, |s, cx| s.set_placeholder(crate::i18n::t("search-placeholder"), window, cx));
         if std::env::var_os("HEFT_AI_DEMO").is_some() {
             self.ai_fill_demo(cx);

@@ -1,10 +1,15 @@
 //! Windows backend on the NT API: NtOpenFile + NtQueryDirectoryFile
 //! (FileIdExtdDirectoryInformation) into a 64 KB buffer. Name, attributes,
 //! sizes (logical and allocated), times and the file id come from the
-//! listing itself; files are never opened, so cloud placeholders stay as
-//! they are.
+//! listing itself, so files are not opened and cloud placeholders stay as they
+//! are. The exception is what the listing cannot tell: files compressed by the
+//! WOF filter (CompactOS, `compact /exe`) are listed with nothing on disk, and
+//! files held open with an old size (see `settle`). Those are opened for their
+//! attributes only, on local NTFS and never when a filter driver serves them.
 //!
 //! The file id in the listing lets NTFS/ReFS hard links be counted once.
+//! File ids of different servers can collide, so nothing below a DFS link is
+//! taken for a hard link.
 //! Filesystems without the extended listing (FAT, some redirectors) fall
 //! back to FileFullDirectoryInformation.
 //!
@@ -31,23 +36,16 @@
 
 use super::prof::ListerProf;
 use super::{Ctx, Listing};
+use super::links::NO_ID;
 use crate::NodeKind;
-use std::ffi::c_void;
+use nt::*;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-type Handle = *mut c_void;
-
-/// How to open a directory.
-#[derive(Clone)]
-pub enum NativePath {
-    /// `\??\C:\dir` (NT namespace), no terminating zero.
-    Path(Vec<u16>),
-    /// 128-bit file id (low, high) on the scan root's volume.
-    Id(u64, u64),
-}
+#[path = "windows_nt.rs"]
+mod nt;
+pub use nt::NativePath;
 
 pub const NAME: &str = "NtQueryDirectoryFile";
 /// See the measurements at the top of this file.
@@ -56,79 +54,39 @@ pub const MAX_THREADS: usize = 8;
 const BUF_BYTES: usize = 64 * 1024;
 /// Largest entry: header (88) + 255 UTF-16 units, rounded up.
 const MAX_ENTRY: usize = 608;
+/// Offset of the name in an entry, with and without the file id.
+const NAME_EXTD: usize = 88;
+const NAME_FULL: usize = 68;
 const ATTR_DIRECTORY: u32 = 0x10;
 const ATTR_REPARSE: u32 = 0x400;
 const TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const TAG_SYMLINK: u32 = 0xA000_000C;
 const TAG_ONEDRIVE: u32 = 0x8000_0021;
+/// Container layers and Azure File Sync folders.
+const TAGS_LAYERS: [u32; 3] = [0x8000_0018, 0x9000_1018, 0x9000_0027];
+/// Links of a DFS namespace, as the clients of the namespace see them.
+const TAGS_DFS: [u32; 2] = [0x8000_000A, 0x8000_0012];
 const SLASH: u16 = b'\\' as u16;
 /// Seconds between 1601-01-01 and 1970-01-01.
 const EPOCH_DIFF: i64 = 11_644_473_600;
 
-const FILE_LIST_DIRECTORY: u32 = 0x0001;
-const SYNCHRONIZE: u32 = 0x0010_0000;
-const FILE_SHARE_ALL: u32 = 7;
-const FILE_DIRECTORY_FILE: u32 = 0x0001;
-const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x0020;
-const FILE_OPEN_BY_FILE_ID: u32 = 0x2000;
-const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x4000;
-const OBJ_CASE_INSENSITIVE: u32 = 0x40;
-const FILE_FULL_DIRECTORY_INFORMATION: u32 = 2;
-const FILE_ID_EXTD_DIRECTORY_INFORMATION: u32 = 60;
-const STATUS_NO_MORE_FILES: i32 = 0x8000_0006u32 as i32;
-const STATUS_NO_SUCH_FILE: i32 = 0xC000_000Fu32 as i32;
+const ATTR_SPARSE: u32 = 0x200;
 /// Attributes of entries that a filter driver serves (cloud placeholders,
 /// projected or virtualised files): OFFLINE, RECALL_ON_OPEN, PINNED,
 /// UNPINNED, RECALL_ON_DATA_ACCESS, and any reparse point.
 const ATTR_FILTERED: u32 = 0x1000 | 0x4_0000 | 0x8_0000 | 0x10_0000 | 0x40_0000 | ATTR_REPARSE;
 
-#[repr(C)]
-struct UnicodeString {
-    length: u16,
-    maximum_length: u16,
-    buffer: *const u16,
-}
-
-#[repr(C)]
-struct ObjectAttributes {
-    length: u32,
-    root_directory: Handle,
-    object_name: *const UnicodeString,
-    attributes: u32,
-    security_descriptor: *const c_void,
-    security_qos: *const c_void,
-}
-
-#[repr(C)]
-struct IoStatusBlock {
-    status: isize,
-    information: usize,
-}
-
-#[link(name = "ntdll", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn NtOpenFile(handle: *mut Handle, access: u32, oa: *const ObjectAttributes, iosb: *mut IoStatusBlock, share: u32, options: u32) -> i32;
-    #[allow(clippy::too_many_arguments)]
-    fn NtQueryDirectoryFile(
-        handle: Handle,
-        event: Handle,
-        apc_routine: *const c_void,
-        apc_context: *const c_void,
-        iosb: *mut IoStatusBlock,
-        buf: *mut c_void,
-        len: u32,
-        class: u32,
-        return_single_entry: u8,
-        file_name: *const UnicodeString,
-        restart_scan: u8,
-    ) -> i32;
-    fn NtClose(handle: Handle) -> i32;
-}
-
 /// Cloud files placeholders (OneDrive and other sync providers): directories
 /// are listed, file contents are never touched.
 fn is_cloud(tag: u32) -> bool {
     tag & 0xFFFF_0FFF == 0x9000_001A || tag == TAG_ONEDRIVE
+}
+
+/// Reparse directories whose files are in them, as opposed to junctions and
+/// mount points, which lead elsewhere. Projected folders (ProjFS) stay closed:
+/// listing one asks its provider and writes placeholders to the disk.
+pub(super) fn holds_content(tag: u32) -> bool {
+    is_cloud(tag) || TAGS_LAYERS.contains(&tag)
 }
 
 /// NT namespace form (`\??\C:\dir`, `\??\UNC\server\share`) of a path.
@@ -149,50 +107,40 @@ pub fn root_path(p: &Path) -> NativePath {
     NativePath::Path(s.encode_utf16().collect())
 }
 
-/// Open a directory for listing; `root` is the handle ids are relative to.
-fn open_dir(path: &NativePath, root: Handle) -> Result<Handle, i32> {
-    let id: [u64; 2];
-    let (name, root, options) = match path {
-        NativePath::Path(p) => (
-            UnicodeString { length: (p.len() * 2) as u16, maximum_length: (p.len() * 2) as u16, buffer: p.as_ptr() },
-            null_mut(),
-            0,
-        ),
-        NativePath::Id(lo, hi) => {
-            id = [*lo, *hi];
-            // NTFS takes the 8-byte file reference (16 bytes would mean an
-            // object id there); ReFS ids use all 16.
-            let len = if *hi == 0 { 8 } else { 16 };
-            (UnicodeString { length: len, maximum_length: len, buffer: id.as_ptr().cast() }, root, FILE_OPEN_BY_FILE_ID)
+/// Path of what lies below `root` under these names.
+pub fn child_path<'a>(root: &NativePath, names: impl Iterator<Item = &'a str>) -> Option<NativePath> {
+    let NativePath::Path(root) = root else { return None };
+    let mut p = root.clone();
+    for name in names {
+        if p.last() != Some(&SLASH) {
+            p.push(SLASH);
         }
-    };
-    let oa = ObjectAttributes {
-        length: size_of::<ObjectAttributes>() as u32,
-        root_directory: root,
-        object_name: &name,
-        attributes: OBJ_CASE_INSENSITIVE,
-        security_descriptor: null(),
-        security_qos: null(),
-    };
-    let mut h: Handle = null_mut();
-    let mut iosb = IoStatusBlock { status: 0, information: 0 };
-    let status = unsafe {
-        NtOpenFile(
-            &mut h,
-            FILE_LIST_DIRECTORY | SYNCHRONIZE,
-            &oa,
-            &mut iosb,
-            FILE_SHARE_ALL,
-            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT | options,
-        )
-    };
-    if status < 0 { Err(status) } else { Ok(h) }
+        p.extend(name.encode_utf16());
+    }
+    Some(NativePath::Path(p))
+}
+
+/// (size, size on disk) of one file as the file itself says.
+pub fn real_size(path: &NativePath) -> Option<(u64, u64)> {
+    let NativePath::Path(p) = path else { return None };
+    let bytes = u16::try_from(p.len() * 2).ok()?;
+    file_size(&UnicodeString { length: bytes, maximum_length: bytes, buffer: p.as_ptr() }, null_mut())
+}
+
+/// True when `path` is one of `links` or lies below one.
+fn below(path: &[u16], links: &[Vec<u16>]) -> bool {
+    links.iter().any(|l| path.starts_with(l) && matches!(path.get(l.len()), None | Some(&SLASH)))
 }
 
 pub struct Lister {
     buf: Vec<u64>,
-    /// Handle of the scan root, the anchor for opens by file id.
+    /// Entries of the buffer listed with nothing on disk: entry in the
+    /// listing, offset and length of its name.
+    unsized_files: Vec<(u32, usize, u16)>,
+    /// Handle of the scan root, the anchor for opens by file id. Opened only
+    /// for such an open: held, it keeps a USB drive from being ejected.
     root: Handle,
+    root_path: NativePath,
     /// Use FileIdExtdDirectoryInformation; cleared once the filesystem rejects it.
     extd: bool,
     /// Skip the query that would only report the end of the directory.
@@ -227,16 +175,27 @@ struct Dir<'a> {
     /// subdirectories are then opened by id as well.
     path: Option<&'a [u16]>,
     extd: bool,
+    below_dfs: bool,
 }
 
 impl Lister {
     pub fn new(ctx: &Ctx) -> Self {
-        let root = open_dir(&ctx.root, null_mut()).unwrap_or(null_mut());
-        Lister { buf: vec![0u64; BUF_BYTES / 8], root, extd: true, skip_last: ctx.local_ntfs(), prof: ListerProf::default() }
+        Lister {
+            buf: vec![0u64; BUF_BYTES / 8],
+            unsized_files: Vec::new(),
+            root: null_mut(),
+            root_path: ctx.root.clone(),
+            extd: true,
+            skip_last: ctx.local_ntfs(),
+            prof: ListerProf::default(),
+        }
     }
 
     pub fn list(&mut self, path: &NativePath, ctx: &Ctx, out: &mut Listing) {
         let t0 = Instant::now();
+        if matches!(path, NativePath::Id(..)) && self.root.is_null() {
+            self.root = open_dir(&self.root_path, null_mut()).unwrap_or(null_mut());
+        }
         let h = match open_dir(path, self.root) {
             Ok(h) => h,
             Err(_) => {
@@ -251,6 +210,8 @@ impl Lister {
             NativePath::Path(p) => Some(p.as_slice()),
             NativePath::Id(..) => None,
         };
+        let below_dfs = !ctx.local_ntfs() && full.is_some_and(|p| below(p, &ctx.dfs.lock()));
+        self.unsized_files.clear();
         let mut first = true;
         // The extended listing was refused for this directory and the plain one is being tried.
         let mut retried = false;
@@ -290,8 +251,22 @@ impl Lister {
             first = false;
             let used = iosb.information.min(BUF_BYTES);
             let bytes: &[u8] = unsafe { std::slice::from_raw_parts(self.buf.as_ptr().cast(), used) };
-            let dir = Dir { path: full, extd: self.extd };
-            plain &= parse(bytes, &dir, ctx, out);
+            let dir = Dir { path: full, extd: self.extd, below_dfs };
+            let Some(unfiltered) = parse(bytes, &dir, ctx, out, &mut self.unsized_files) else {
+                // Nothing a sound file system returns: keep what was read before.
+                out.error = true;
+                break;
+            };
+            plain &= unfiltered;
+            for (entry, at, len) in self.unsized_files.drain(..) {
+                if ctx.cancelled() {
+                    break;
+                }
+                let name = UnicodeString { length: len, maximum_length: len, buffer: bytes[at..].as_ptr().cast() };
+                if let Some((_, allocated)) = file_size(&name, h) {
+                    out.entries[entry as usize].allocated = allocated;
+                }
+            }
             t = Instant::now();
             self.prof.parse_ns += (t - t1).as_nanos() as u64;
             // The filesystem packs entries until the next one does not fit:
@@ -317,18 +292,22 @@ impl Lister {
 /// FILE_ID_EXTD_DIR_INFORMATION is the same up to @64, then ReparsePointTag@68
 /// FileId(16 bytes)@72 FileName@88.
 ///
-/// Returns false when an entry carries filter-driver attributes (`ATTR_FILTERED`).
-fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing) -> bool {
+/// Returns false when an entry carries filter-driver attributes
+/// (`ATTR_FILTERED`), None when the buffer ends in the middle of an entry.
+fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing, unsized_files: &mut Vec<(u32, usize, u16)>) -> Option<bool> {
     let mut off = 0usize;
     let mut seen = 0u32;
-    let (mut dup_links, mut dup_bytes) = (0u64, 0u64);
+    let name_at = if dir.extd { NAME_EXTD } else { NAME_FULL };
     loop {
+        if off + name_at > b.len() {
+            return None;
+        }
         let next = rd_u32(b, off) as usize;
         let attrs = rd_u32(b, off + 56);
         seen |= attrs;
         let name_bytes = rd_u32(b, off + 60) as usize;
-        let (tag, name_at) = if dir.extd { (rd_u32(b, off + 68), 88) } else { (rd_u32(b, off + 64), 68) };
-        let raw = &b[off + name_at..off + name_at + name_bytes];
+        let tag = rd_u32(b, off + if dir.extd { 68 } else { 64 });
+        let raw = b.get(off + name_at..)?.get(..name_bytes)?;
         if raw != [b'.', 0] && raw != [b'.', 0, b'.', 0] {
             let write_time = rd_i64(b, off + 24);
             let mtime = if write_time > 0 { write_time / 10_000_000 - EPOCH_DIFF } else { 0 };
@@ -336,9 +315,12 @@ fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing) -> bool {
             push_utf16(&mut out.names, raw);
             let reparse = attrs & ATTR_REPARSE != 0;
             if attrs & ATTR_DIRECTORY != 0 {
+                // One link deep: a link can lead back to its own namespace. On
+                // the server itself the link folders are local and empty.
+                let dfs_link = TAGS_DFS.contains(&tag) && !ctx.local_ntfs() && !dir.below_dfs;
                 if reparse && tag == TAG_SYMLINK {
                     out.push(name_off, NodeKind::Symlink, 0, 0, mtime, false, None);
-                } else if reparse && !is_cloud(tag) {
+                } else if reparse && !holds_content(tag) && !dfs_link {
                     // Junctions, volume mount points and other reparse directories.
                     out.push(name_off, NodeKind::Dir, 0, 0, mtime, true, None);
                 } else {
@@ -349,6 +331,9 @@ fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing) -> bool {
                             p.push(SLASH);
                         }
                         p.extend(raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)));
+                        if reparse && dfs_link {
+                            ctx.dfs.lock().push(p.clone());
+                        }
                         NativePath::Path(p)
                     } else {
                         NativePath::Id(rd_i64(b, off + 72) as u64, rd_i64(b, off + 80) as u64)
@@ -358,25 +343,15 @@ fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing) -> bool {
             } else if reparse && (tag == TAG_SYMLINK || tag == TAG_MOUNT_POINT) {
                 out.push(name_off, NodeKind::Symlink, 0, 0, mtime, false, None);
             } else {
-                let mut eof = rd_i64(b, off + 40).max(0) as u64;
-                let mut alloc = rd_i64(b, off + 48).max(0) as u64;
-                // Filesystems without file ids report 0 or all ones: nothing to deduplicate by.
-                let (lo, hi) = if dir.extd { (rd_i64(b, off + 72) as u64, rd_i64(b, off + 80) as u64) } else { (0, 0) };
-                if !reparse && (lo, hi) != (0, 0) && lo != u64::MAX {
-                    // Hard links: the first link seen keeps the size, later ones count 0.
-                    let first = if hi == 0 && ctx.local_ntfs() {
-                        ctx.links.first_dense(lo & 0x0000_FFFF_FFFF_FFFF)
-                    } else {
-                        ctx.links.first_sparse(lo, hi)
-                    };
-                    if !first {
-                        dup_links += 1;
-                        dup_bytes += alloc;
-                        eof = 0;
-                        alloc = 0;
-                    }
+                let eof = rd_i64(b, off + 40).max(0) as u64;
+                let alloc = rd_i64(b, off + 48).max(0) as u64;
+                // Filesystems without file ids report 0 or all ones: nothing to recognise a hard link by.
+                let id = if dir.extd { (rd_i64(b, off + 72) as u64, rd_i64(b, off + 80) as u64) } else { NO_ID };
+                let id = if reparse || dir.below_dfs || id.0 == u64::MAX { NO_ID } else { id };
+                if eof > 0 && alloc == 0 && attrs & (ATTR_FILTERED | ATTR_SPARSE) == 0 && ctx.local_ntfs() {
+                    unsized_files.push((out.entries.len() as u32, off + name_at, name_bytes as u16));
                 }
-                out.push(name_off, NodeKind::File, eof, alloc, mtime, false, None);
+                out.push_file(name_off, eof, alloc, mtime, id);
             }
         }
         if next == 0 {
@@ -384,11 +359,7 @@ fn parse(b: &[u8], dir: &Dir, ctx: &Ctx, out: &mut Listing) -> bool {
         }
         off += next;
     }
-    if dup_links > 0 {
-        ctx.prof.dup_links.fetch_add(dup_links, Ordering::Relaxed);
-        ctx.prof.dup_bytes.fetch_add(dup_bytes, Ordering::Relaxed);
-    }
-    seen & ATTR_FILTERED == 0
+    Some(seen & ATTR_FILTERED == 0)
 }
 
 /// Append UTF-16LE bytes as UTF-8; unpaired surrogates become U+FFFD.

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.6
+
+A large review of the whole app: about 200 fixes.
+
+Removing files
+- "Large files that look duplicated" no longer puts every copy on the list: one copy of each file always stays out, and Heft warns before the last copy goes. The card says plainly that only names and sizes match, not that the contents were compared.
+- Only real system temp folders count as safe. A folder of your own named temp or tmp no longer does.
+- A folder whose name ends in a dot or a space is no longer confused with its neighbour.
+- The confirmation shows the size and the number of files, and warns about system folders, other disks and files shared by several folders.
+- Heft asks before it removes something with administrator rights.
+- Closing or restarting Heft waits for a removal that is still running.
+
+Numbers
+- Files compressed by Windows (CompactOS) and files that are open in a program show their real size on disk. Folders that share files keep the same size from scan to scan.
+- Free space is refreshed after a removal. Scanning a big disk takes about a third less memory.
+
+Window
+- Windows: no extra Microsoft component is needed any more ("VCRUNTIME140.dll was not found").
+- A saved scan and its findings survive when the disk is unplugged.
+- Esc in the search box or the chat no longer stops the scan. Folders found by search open. File names stay readable in a narrow window.
+- One slow network drive no longer hides the other disks on the start screen.
+- macOS: a menu bar with Cmd+Q, and the Trash without a permission question.
+
+Assistant
+- Claude Code and Codex are found without a restart after you install them or sign in, and a conversation continues when the agent has lost its session.
+- Errors say what really went wrong instead of blaming the DeepSeek connection.
+- Works through system proxies and with a model server on your own network. Two windows no longer overwrite each other's chats and keys.
+- Links in answers open web pages only, and the page reader opens only addresses that came from a search or from you.
+
+heft mcp
+- Answers say how old the data is, deleted folders are not answered from memory, and memory is given back when idle.
+
 ## 0.1.5
 
 - Codex as the assistant is now held to Heft's own tools and web search. Recent Codex versions also gave the model a JavaScript tool and a file-patching tool that could open files on the computer, although Heft promised no shell and no file access. Both are switched off now, and a Codex version that cannot be restricted this way is not used.

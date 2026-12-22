@@ -2,7 +2,7 @@
 
 Copy of the crates.io package `gpui-pre` 0.3.12 (Zed's GPUI, snapshot of zed@d2a4fb6), Apache-2.0
 (`LICENSE-APACHE`). Plugged in by `[patch.crates-io]` in the root `Cargo.toml`. Every change is marked
-`heft: rtl` or `heft: panic`.
+`heft: rtl`, `heft: panic` or `heft: wheel`.
 
 ## What and why
 
@@ -14,7 +14,7 @@ puts the paragraph's end on the first row. Now:
   when bidi puts its glyphs in several places; for left-to-right text the old `x_for_index` difference);
   `rtl_rows` breaks a right-to-left paragraph into rows in logical order (at `LineWrapper::break_indices`,
   a too long word between clusters; with `max_lines` the rest after the last row is dropped, so its start
-  shows); `stack_rtl_rows` shapes each row on its own (a row that starts with a left-to-right word gets a
+  shows; a line the platform could not shape stays one row); `stack_rtl_rows` shapes each row on its own (a row that starts with a left-to-right word gets a
   RIGHT-TO-LEFT MARK in front, dropped afterwards) and stacks the rows along x with wrap boundaries,
   the shape `paint_line` already understands.
 - `src/text_system/line_layout.rs`, `layout_wrapped_line`: a wrapped right-to-left paragraph goes through
@@ -34,6 +34,14 @@ leaves the task pending for ever instead of closing it. A closed task makes whoe
 loses the entity being updated and unwinds into the window procedure (abort). Heft's panic hook
 (`crates/heft/src/crash.rs`) writes the log and the window reports it. Needs `panic = "unwind"` (root
 `Cargo.toml`). Removing: drop the `let future = async move { ... }` block.
+
+## One screen per wheel notch (`heft: wheel`)
+
+With the Windows mouse setting "One screen at a time" `gpui-pre-windows` sends a step the size of the window
+and sets `WHEEL_BY_PAGE` (`src/interactive.rs`). `ScrollDelta::page_limited` then limits the step to 90 % of
+the scrolled element (`paint_scroll_listener` in `src/elements/div.rs`, `src/elements/list.rs`, the text input
+in `gpui-base`), otherwise rows of a list smaller than the window were skipped. With a number of lines set,
+nothing changes. Removing: together with the `heft: wheel` hunks of the other two packages.
 
 ## Upstream
 

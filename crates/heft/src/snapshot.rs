@@ -7,6 +7,7 @@
 use heft_ai::{AiHub, AiState};
 use heft_core::{Scan, Tree, snapshot};
 use parking_lot::{Mutex, RwLock};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,12 +26,18 @@ pub struct SnapUi {
     /// The background scan that replaces the snapshot.
     pub refresh: Option<Scan>,
     pub swapping: bool,
-    /// Paths removed while the refresh ran: they go from its tree too.
+    /// How often the swap was prepared again because the person changed something meanwhile.
+    pub retries: u8,
+    /// The folder could not be read by the last refresh that ended (its drive is away): the snapshot stays.
+    pub lost: bool,
+    /// Paths removed while a scan ran, which may have listed them before: they go from its tree too.
     pub removed: Vec<PathBuf>,
     /// The disk changed under the findings: offer to analyse again.
     pub offer: bool,
     /// The next map is not animated from the previous one (its node ids are of another tree).
     pub no_anim: bool,
+    /// The map shown is still of the tree that was replaced: its node ids say nothing now.
+    pub map_stale: bool,
     /// Print when the first rows of a snapshot are shown.
     pub log_shown: bool,
 }
@@ -39,7 +46,7 @@ pub struct SnapUi {
 #[derive(Default)]
 pub struct Opened {
     pub scan: Option<(Scan, snapshot::Meta)>,
-    pub findings: Option<serde_json::Value>,
+    pub findings: Option<Value>,
     pub offer: bool,
 }
 
@@ -87,7 +94,10 @@ pub fn open(root: &Path, tree: bool) -> Opened {
             out.scan = Some((Scan::from_snapshot(t, &meta), meta));
         }
     }
-    let saved: Option<serde_json::Value> = std::fs::read(ai_file(root)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let file = ai_file(root);
+    let at = modified(&file);
+    let saved: Option<Value> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    SEEN.lock().get_or_insert_with(HashMap::new).insert(file, Seen { at, saved: saved.clone().unwrap_or_default() });
     if let Some(v) = saved {
         if v["version"].as_u64() == Some(AI_VERSION) && v["root"].as_str() == Some(&*root.to_string_lossy()) {
             out.offer = v["offer"].as_bool().unwrap_or(false);
@@ -97,33 +107,51 @@ pub fn open(root: &Path, tree: bool) -> Opened {
     out
 }
 
-/// Writes running or queued, so a restart can wait for them.
+/// Writes running or queued, so the exit can wait for them.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 static LATEST: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
-static WRITING: Mutex<()> = Mutex::new(());
+/// One write at a time, but the small findings do not wait for a big tree.
+static WRITING_TREE: Mutex<()> = Mutex::new(());
+static WRITING_AI: Mutex<()> = Mutex::new(());
 
-/// Run `write` on a thread, one write at a time; a newer request for the same file skips the older one.
-fn queue(file: PathBuf, write: impl FnOnce() + Send + 'static) {
+/// Something is being written until this is dropped: `flush` waits for it.
+pub struct Pending(());
+
+pub fn pending() -> Pending {
+    PENDING.fetch_add(1, Ordering::SeqCst);
+    Pending(())
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        PENDING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Run `write` on a thread, one at a time per `turn`; a newer request for the same file skips the older one.
+fn queue(file: PathBuf, turn: &'static Mutex<()>, write: impl FnOnce() + Send + 'static) {
     let seq = {
         let mut m = LATEST.lock();
         let e = m.get_or_insert_with(HashMap::new).entry(file.clone()).or_insert(0);
         *e += 1;
         *e
     };
-    PENDING.fetch_add(1, Ordering::SeqCst);
+    let pending = pending();
     std::thread::spawn(move || {
-        let _g = WRITING.lock();
+        let _pending = pending;
+        let _g = turn.lock();
         if LATEST.lock().as_ref().and_then(|m| m.get(&file)) == Some(&seq) {
             write();
         }
-        PENDING.fetch_sub(1, Ordering::SeqCst);
     });
 }
 
 /// Save a finished tree as the snapshot of its root.
 pub fn save_tree(root: &Path, tree: Arc<RwLock<Tree>>, taken: u64, scan_ms: u64) {
+    // This one is newer than what waits for the same root.
+    SOON.lock().take_if(|s| s.root == root);
     let file = tree_file(root);
-    queue(file.clone(), move || {
+    queue(file.clone(), &WRITING_TREE, move || {
         let t0 = Instant::now();
         match snapshot::save(&tree, taken, scan_ms, &file) {
             Ok(m) => {
@@ -135,34 +163,122 @@ pub fn save_tree(root: &Path, tree: Arc<RwLock<Tree>>, taken: u64, scan_ms: u64)
     });
 }
 
+/// A tree that changed and is saved once it has been left alone for a while.
+struct Soon {
+    at: Instant,
+    root: PathBuf,
+    tree: Arc<RwLock<Tree>>,
+    taken: u64,
+    scan_ms: u64,
+}
+
+impl Soon {
+    fn save(self) {
+        save_tree(&self.root, self.tree, self.taken, self.scan_ms);
+    }
+}
+
+static SOON: Mutex<Option<Soon>> = Mutex::new(None);
+const CALM: Duration = Duration::from_secs(6);
+
+/// `save_tree` after the last of several changes in a row: a whole disk is tens of megabytes, too
+/// much to write after every deleted file. `flush` does not wait for the pause.
+pub fn save_tree_soon(root: &Path, tree: Arc<RwLock<Tree>>, taken: u64, scan_ms: u64) {
+    let new = Soon { at: Instant::now(), root: root.to_path_buf(), tree, taken, scan_ms };
+    let old = SOON.lock().replace(new);
+    match old {
+        Some(o) if o.root != root => o.save(),
+        Some(_) => {}
+        None => {
+            std::thread::spawn(|| {
+                loop {
+                    std::thread::sleep(Duration::from_millis(500));
+                    let mut s = SOON.lock();
+                    match &*s {
+                        None => return,
+                        Some(x) if x.at.elapsed() < CALM => {}
+                        Some(_) => {
+                            let x = s.take();
+                            drop(s);
+                            return x.into_iter().for_each(Soon::save);
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// A findings file as this window last read or wrote it.
+struct Seen {
+    at: Option<SystemTime>,
+    saved: Value,
+}
+
+static SEEN: Mutex<Option<HashMap<PathBuf, Seen>>> = Mutex::new(None);
+
+fn modified(file: &Path) -> Option<SystemTime> {
+    std::fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+/// Does `new` say anything `old` does not? Other sizes and fewer paths do not count: those come from
+/// a scan or a removal, which another window sees by itself.
+fn adds(old: &Value, new: &Value) -> bool {
+    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let split = |mut v: Value| {
+        let o = v.as_object_mut();
+        let paths = o.and_then(|o| {
+            o.remove("bytes");
+            o.remove("paths")
+        });
+        (v, paths.and_then(|p| p.as_array().cloned()).unwrap_or_default())
+    };
+    ["suggestions", "highlights", "summary", "tips"].iter().any(|k| {
+        let old: Vec<_> = list(old, k).into_iter().map(split).collect();
+        list(new, k).into_iter().map(split).any(|(v, paths)| !old.iter().any(|(o, had)| *o == v && paths.iter().all(|p| had.contains(p))))
+    })
+}
+
 /// Save the findings of `root` (skipped when they did not change since the last write).
 pub fn save_findings(root: PathBuf, st: Arc<AiState>, offer: bool) {
-    static LAST: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
     let file = ai_file(&root);
-    queue(file.clone(), move || {
+    queue(file.clone(), &WRITING_AI, move || {
         let v = serde_json::json!({
             "version": AI_VERSION,
             "root": root.to_string_lossy(),
             "offer": offer,
             "findings": AiHub::export_findings(&st),
         });
-        let text = serde_json::to_string(&v).unwrap_or_default();
-        let mut last = LAST.lock();
-        if last.as_ref().is_some_and(|(r, t)| *r == root && *t == text) {
-            return;
+        let mut seen = SEEN.lock();
+        let seen = seen.get_or_insert_with(HashMap::new);
+        if let Some(last) = seen.get(&file) {
+            // Another window on the same folder wrote its findings since: only news replaces them.
+            let foreign = last.at != modified(&file);
+            if last.saved == v || foreign && !adds(&last.saved["findings"], &v["findings"]) {
+                return;
+            }
         }
         let _ = std::fs::create_dir_all(dir());
-        let tmp = file.with_extension("tmp");
-        if std::fs::write(&tmp, &text).is_ok() && std::fs::rename(&tmp, &file).is_ok() {
-            *last = Some((root, text));
+        let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, v.to_string()).is_ok() && std::fs::rename(&tmp, &file).is_ok() {
+            let at = modified(&file);
+            seen.insert(file, Seen { at, saved: v });
+        } else {
+            let _ = std::fs::remove_file(&tmp);
         }
     });
 }
 
-/// Wait (at most a few seconds) until the queued writes are done.
+/// Wait (at most a few seconds) until everything is written.
 pub fn flush() {
+    flush_for(Duration::from_secs(15));
+}
+
+pub fn flush_for(max: Duration) {
+    let soon = SOON.lock().take();
+    soon.into_iter().for_each(Soon::save);
     let t0 = Instant::now();
-    while PENDING.load(Ordering::SeqCst) > 0 && t0.elapsed() < Duration::from_secs(15) {
+    while PENDING.load(Ordering::SeqCst) > 0 && t0.elapsed() < max {
         std::thread::sleep(Duration::from_millis(20));
     }
 }

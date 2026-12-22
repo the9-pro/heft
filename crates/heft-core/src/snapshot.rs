@@ -13,16 +13,23 @@
 //! length (u64 each), then the packed columns. Anything that does not fit
 //! (other version, wrong root, short file, bad checksum) is `None`.
 
-use crate::tree::{F_BOUNDARY, F_ERROR, F_REMOVED, K_DIR, K_HOLE, Tree};
+use crate::tree::{F_BOUNDARY, F_ERROR, F_REMOVED, F_SHARED, K_DIR, K_HOLE, Tree};
 use parking_lot::RwLock;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const MAGIC: &[u8; 8] = b"HEFTSNAP";
 /// Bump on any change of the layout: older files are then ignored.
 pub const VERSION: u32 = 1;
 const COLS: usize = 8;
 const LEVEL: i32 = 3;
+/// Node flags that are kept.
+const FLAGS: u8 = F_ERROR | F_BOUNDARY | F_SHARED;
+/// Free space left alone when a snapshot is written.
+const SPARE_BYTES: u64 = 64 << 20;
+/// A temporary file this old belongs to no running save.
+const STALE: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Clone, Debug)]
 pub struct Meta {
@@ -86,7 +93,7 @@ fn collect(t: &Tree) -> Cols {
         }
         c.count.push((order.len() - start) as u32);
         c.kind.push(n.kind);
-        c.flags.push(n.flags & (F_ERROR | F_BOUNDARY));
+        c.flags.push(n.flags & FLAGS);
         c.size.push(n.size);
         c.alloc.push(n.allocated);
         c.mtime.push(n.mtime);
@@ -120,23 +127,74 @@ pub fn key(root: &Path) -> String {
     format!("{h:016x}")
 }
 
+/// Did the scan behind the finished `tree` reach its root? False when the root could not be listed
+/// or is not there any more: the drive was unplugged or the share went away, before the scan or in
+/// the middle of it (then the root was listed and everything below it failed). Such a tree must not
+/// replace a good one. Asks the disk, so call it off the UI thread.
+pub fn reached(tree: &RwLock<Tree>) -> bool {
+    let root = {
+        let t = tree.read();
+        let r = &t.nodes[0];
+        if r.flags & F_ERROR != 0 && r.live == 0 {
+            return false;
+        }
+        t.root_path().to_path_buf()
+    };
+    // Not allowed to look is still there (read through the elevated helper).
+    match std::fs::metadata(&root) {
+        Err(e) => e.kind() == io::ErrorKind::PermissionDenied,
+        Ok(_) => true,
+    }
+}
+
+/// True for the temporary files of a save and of the findings kept next to it:
+/// `<key>.<process id>.tmp` and `<key>.ai.<process id>.tmp`
+/// (without the id from older versions).
+fn is_temporary(name: &str) -> bool {
+    let Some((key, kind)) = name.strip_suffix(".tmp").and_then(|n| n.split_once('.')) else { return false };
+    key.len() == 16
+        && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && (kind == "ai" || kind.strip_prefix("ai.").unwrap_or(kind).parse::<u32>().is_ok())
+}
+
+/// Delete temporary files that a failed or killed save left in `dir`. The
+/// folder may hold files of other programs: those are never touched.
+fn sweep(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let old = || e.metadata().ok()?.modified().ok()?.elapsed().ok();
+        if e.file_name().to_str().is_some_and(is_temporary) && old().is_some_and(|age| age > STALE) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Write the finished tree to `path` (through a temporary file, so a crash
 /// never leaves half a snapshot). Holds the read lock while it walks the
-/// tree, not while it compresses or writes.
+/// tree, not while it compresses or writes. Refuses a tree that is being
+/// scanned again and one whose root could not be read, so neither ever
+/// replaces a good snapshot.
 pub fn save(tree: &RwLock<Tree>, taken: u64, scan_ms: u64, path: &Path) -> io::Result<Meta> {
+    if !reached(tree) {
+        return Err(io::Error::other("the scanned folder is not available"));
+    }
     let (cols, root) = {
         let t = tree.read();
+        if !t.is_complete(t.root()) {
+            return Err(io::Error::other("a scan is running"));
+        }
         (collect(&t), t.root_path().to_path_buf())
     };
     let n = cols.kind.len();
+    // Each source column goes as soon as its planes are made: a big disk has hundreds of MB of them.
     let raws: [Vec<u8>; COLS] = [
         cols.kind,
         cols.flags,
-        planes(cols.count.iter().map(|x| x.to_le_bytes())),
-        planes(cols.size.iter().map(|x| x.to_le_bytes())),
-        planes(cols.alloc.iter().map(|x| x.to_le_bytes())),
-        planes(cols.mtime.iter().map(|x| x.to_le_bytes())),
-        planes(cols.name_len.iter().map(|x| x.to_le_bytes())),
+        planes(cols.count.into_iter().map(|x| x.to_le_bytes())),
+        planes(cols.size.into_iter().map(|x| x.to_le_bytes())),
+        planes(cols.alloc.into_iter().map(|x| x.to_le_bytes())),
+        planes(cols.mtime.into_iter().map(|x| x.to_le_bytes())),
+        planes(cols.name_len.into_iter().map(|x| x.to_le_bytes())),
         cols.names,
     ];
     let packed: Vec<io::Result<Vec<u8>>> =
@@ -162,11 +220,19 @@ pub fn save(tree: &RwLock<Tree>, taken: u64, scan_ms: u64, path: &Path) -> io::R
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
+        sweep(dir);
+        // The disk may be the full one the user is cleaning: do not take its last space.
+        let free = crate::platform::disk_space(dir).map_or(u64::MAX, |d| d.1);
+        if free < 2 * out.len() as u64 + SPARE_BYTES {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
     }
     // Per process: the window and `heft mcp` may save the same root at once.
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, &out)?;
-    std::fs::rename(&tmp, path)?;
+    if let Err(e) = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, path)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     let errors = raws[1].iter().filter(|&&f| f & F_ERROR != 0).count() as u64;
     Ok(Meta { root, taken, scan_ms, nodes: n as u32, errors })
 }
@@ -276,7 +342,7 @@ pub fn load(path: &Path, root: &Path) -> Option<(Tree, Meta)> {
             node.name_len = name.len() as u16;
         }
         node.kind = k;
-        node.flags = flags[i] & (F_ERROR | F_BOUNDARY);
+        node.flags = flags[i] & FLAGS;
         errors += (node.flags & F_ERROR != 0) as u64;
         for ch in cursor..cursor + c {
             t.nodes[ch as usize].parent = i as u32;

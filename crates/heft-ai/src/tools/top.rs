@@ -8,7 +8,7 @@ use std::collections::BinaryHeap;
 
 pub fn top(inner: &crate::hub::Inner, a: &Value) -> Res {
     with_tree(inner, |t, finished| {
-        let start = need_node(t, s(a, "path"))?;
+        let start = need_node(t, path_arg(a, "path"))?;
         if !is_dir(t, start) {
             return Ok(node_row(t, start, None, now_secs()));
         }
@@ -34,7 +34,8 @@ pub fn top(inner: &crate::hub::Inner, a: &Value) -> Res {
                 true
             });
             let mut v: Vec<(u64, NodeId)> = heap.into_iter().map(|Reverse(x)| x).collect();
-            v.sort_by(|a, b| b.0.cmp(&a.0));
+            // The heap's own order, ties included: every page is a new call.
+            v.sort_by(|a, b| b.cmp(a));
             hits = v.into_iter().map(|x| x.1).collect();
         } else {
             walk(t, start, |id, d| {
@@ -66,7 +67,7 @@ pub fn top(inner: &crate::hub::Inner, a: &Value) -> Res {
             env.insert("next_offset".into(), json!(end));
         }
         size_pair(&mut env, "path_allocated", whole);
-        if !finished {
+        if !finished && !t.is_complete(start) {
             env.insert("note".into(), json!("scan not finished; sizes will grow"));
         }
         Ok(Value::Object(env))

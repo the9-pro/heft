@@ -44,7 +44,7 @@ pub struct ScanProfile {
     pub close: Duration,
     /// Directory listing system calls.
     pub query: Duration,
-    /// Decoding listing buffers, hard-link bookkeeping included.
+    /// Decoding listing buffers.
     pub parse: Duration,
     pub queries: u64,
     /// Waiting for the tree write lock.

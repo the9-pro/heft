@@ -3,7 +3,17 @@ use crate::{
     Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
 };
 use smallvec::SmallVec;
-use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
+use std::{
+    any::Any,
+    fmt::Debug,
+    ops::Deref,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// heft: wheel. Set by the platform while a wheel notch means "one screen". Its line count then comes
+/// from the window, and only the scrolled element knows how much of itself is one screen.
+pub static WHEEL_BY_PAGE: AtomicBool = AtomicBool::new(false);
 
 /// An event from a platform input source.
 pub trait InputEvent: Sealed + 'static {
@@ -637,6 +647,16 @@ impl ScrollDelta {
             ScrollDelta::Pixels(delta) => *delta,
             ScrollDelta::Lines(delta) => point(line_height * delta.x, line_height * delta.y),
         }
+    }
+
+    /// heft: wheel. `step`, one axis of this delta in pixels, for a viewport `extent` long: in
+    /// "one screen" mode at most most of the viewport, so that nothing is skipped unseen.
+    pub fn page_limited(&self, step: Pixels, extent: Pixels) -> Pixels {
+        if self.precise() || !WHEEL_BY_PAGE.load(Ordering::Relaxed) {
+            return step;
+        }
+        let limit = extent * 0.9;
+        step.clamp(-limit, limit)
     }
 
     /// Combines two scroll deltas into one.

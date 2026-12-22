@@ -1,7 +1,10 @@
 //! `installed_apps`: Windows Uninstall registry keys, macOS app bundles.
 
 use super::common::*;
+use heft_core::Tree;
+use parking_lot::RwLock;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 pub struct App {
     pub name: String,
@@ -88,20 +91,26 @@ pub fn list_apps() -> Vec<App> {
     Vec::new()
 }
 
-pub fn installed_apps(inner: &crate::hub::Inner, a: &Value) -> Res {
+/// Sizes come from the first of `trees` that has the program's folder.
+pub fn installed_apps(trees: &[Arc<RwLock<Tree>>], a: &Value) -> Res {
     let filter = s(a, "filter").map(str::to_lowercase);
     let mut apps = list_apps();
     if let Some(f) = &filter {
         apps.retain(|x| [&x.name, &x.publisher, &x.location].iter().any(|v| v.to_lowercase().contains(f.as_str())));
     }
     // Size from the scan when the install folder is in it, else what the installer reported.
-    let tree = inner.tree();
-    let guard = tree.as_ref().map(|(t, _)| t.read());
+    let trees: Vec<_> = trees.iter().map(|t| t.read()).collect();
     let mut rows: Vec<(u64, Value)> = apps.iter().map(|x| {
-        let scanned = guard.as_ref().filter(|_| !x.location.is_empty()).and_then(|t| resolve(t, &x.location).map(|id| t.get(id).allocated));
+        let scanned = trees.iter().filter(|_| !x.location.is_empty()).find_map(|t| resolve(t, &x.location).map(|id| t.get(id).allocated));
         let bytes = scanned.unwrap_or(x.reported);
-        let mut v = json!({ "name": x.name, "version": x.version, "publisher": x.publisher, "folder": x.location,
-            "size": bytes, "size_text": human(bytes), "size_from": if scanned.is_some() { "scan" } else { "installer" } });
+        let mut v = json!({ "name": x.name, "version": x.version, "publisher": x.publisher, "folder": x.location });
+        if scanned.is_none() && x.reported == 0 {
+            v["size_from"] = json!("unknown");
+        } else {
+            v["size"] = json!(bytes);
+            v["size_text"] = json!(human(bytes));
+            v["size_from"] = json!(if scanned.is_some() { "scan" } else { "installer" });
+        }
         if !x.date.is_empty() {
             v["installed"] = json!(x.date);
         }
@@ -109,5 +118,5 @@ pub fn installed_apps(inner: &crate::hub::Inner, a: &Value) -> Res {
     }).collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0));
     let total = rows.len();
-    Ok(Value::Object(envelope(total, rows.into_iter().take(limit(a, 30, 40)).map(|x| x.1).collect(), "Biggest first. Narrow with filter=<name, publisher or folder part>.")))
+    Ok(Value::Object(envelope(total, rows.into_iter().take(limit(a, 30, 40)).map(|x| x.1).collect(), "Biggest first; size_from unknown: its folder is in no scan yet. Narrow with filter=<name, publisher or folder part>.")))
 }

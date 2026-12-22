@@ -3,13 +3,15 @@
 
 use crate::app::{HeftApp, P_HOVER};
 use crate::filetype::Cat;
-use crate::i18n::t;
+use crate::fit::{fitting, text_w};
+use crate::i18n::{shown, t};
 use crate::state::{Mode, share};
 use crate::table::state_view;
 use crate::theme::{card, pal, tabular};
 use crate::tm_anim::{Rf, Tf};
 use crate::tm_layout::{HEADER_H, Kind, NONE, TmLayout, TmRect};
 use gpui_kit::assets::IconName as Ico;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -27,21 +29,23 @@ fn paint_slice(window: &mut Window, o: Point<Pixels>, l: &TmLayout, img: Arc<Ren
 }
 
 const MAP_HEAD: f32 = 30.;
-const MAP_FOOT: f32 = 26.;
+pub const MAP_FOOT: f32 = 26.;
+
+const LEGEND_GAP: f32 = 14.;
 
 impl HeftApp {
     fn value_text(&self, v: u64) -> String {
         if self.settings.mode == Mode::Files { format_count(v) } else { format_size(v, self.settings.unit) }
     }
 
-    pub fn render_treemap(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_treemap(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let layout = self.tm.clone();
         // A transition in progress: its frame is painted, and the next one asked for.
         let e = self.tm_anim.as_ref().map_or(1., |a| a.progress());
         if e >= 1. {
             if let Some(img) = self.tm_anim.take().and_then(|a| a.old.image.clone()) {
-                cx.drop_image(img, None);
+                crate::jobs::release_image(img, cx);
             }
         }
         let anim = self.tm_anim.as_ref().zip(layout.as_ref()).map(|(a, l)| (a.old.clone(), Arc::new(a.frame(l, e))));
@@ -102,7 +106,8 @@ impl HeftApp {
             .h(px(MAP_FOOT))
             .flex_none()
             .px(px(10.))
-            .gap_4()
+            .gap(px(LEGEND_GAP))
+            .whitespace_nowrap()
             .overflow_hidden()
             .text_size(px(11.))
             .border_t_1()
@@ -175,36 +180,50 @@ impl HeftApp {
                 );
             }
             head = head.child(div().text_color(p.text2).child(self.value_text(l.total)));
+            // The legend: verdicts first, then the types, the largest first; what does not fit is behind "+N".
+            let swatch = || div().size(px(8.)).flex_none().rounded(px(2.));
+            let mut entries: Vec<(Div, &'static str, String)> = Vec::new();
             if !self.ai.marks.by_node.is_empty() {
                 for v in [heft_ai::Verdict::Safe, heft_ai::Verdict::ProbablySafe, heft_ai::Verdict::Review] {
                     let b = self.ai.st.reclaimable(v);
-                    if b == 0 {
-                        continue;
+                    if b > 0 {
+                        let c = crate::ai::Tone::of(v).color(&p);
+                        entries.push((swatch().border_1().border_color(c).bg(c.opacity(0.35)), crate::ai::verdict_label(v), crate::i18n::size_auto(b)));
                     }
-                    let c = crate::ai::Tone::of(v).color(&p);
-                    foot = foot.child(
-                        h_flex()
-                            .flex_none()
-                            .gap_1p5()
-                            .child(div().size(px(8.)).rounded(px(2.)).border_1().border_color(c).bg(c.opacity(0.35)))
-                            .child(div().text_color(p.text2).child(crate::ai::verdict_label(v)))
-                            .child(div().text_color(p.text3).child(crate::i18n::size_auto(b))),
-                    );
                 }
-                foot = foot.child(div().w(px(1.)).h(px(12.)).flex_none().bg(p.border));
             }
-            for (cat, total) in &l.legend {
+            let verdicts = entries.len();
+            let about = if l.legend_exact { "" } else { "~" };
+            entries.extend(l.legend.iter().map(|(cat, total)| (swatch().bg(cat.color()), cat.label(), format!("{about}{}", self.value_text(*total)))));
+            let normal = FontWeight::NORMAL;
+            let mut widths: Vec<f32> = entries.iter().map(|e| 22. + text_w(window, e.1, 11., normal) + text_w(window, &e.2, 11., normal)).collect();
+            if let Some(w) = widths.get_mut(verdicts).filter(|_| verdicts > 0) {
+                *w += LEGEND_GAP + 1.;
+            }
+            let fit = fitting(&widths, LEGEND_GAP, 28., self.main_w() - 22.);
+            let rest: Vec<String> = entries[fit..].iter().map(|e| format!("{}  {}", e.1, e.2)).collect();
+            for (i, (swatch, label, value)) in entries.into_iter().take(fit).enumerate() {
+                if i == verdicts && i > 0 {
+                    foot = foot.child(div().w(px(1.)).h(px(12.)).flex_none().bg(p.border));
+                }
                 foot = foot.child(
                     h_flex()
                         .flex_none()
-                        .gap_1p5()
-                        .child(div().size(px(8.)).rounded(px(2.)).bg(cat.color()))
-                        .child(div().text_color(p.text2).child(cat.label()))
-                        .child(div().text_color(p.text3).child(format!(
-                            "{}{}",
-                            if l.legend_exact { "" } else { "~" },
-                            self.value_text(*total)
-                        ))),
+                        .gap(px(6.))
+                        .child(swatch)
+                        .child(div().text_color(p.text2).child(label))
+                        .child(div().text_color(p.text3).child(value)),
+                );
+            }
+            if !rest.is_empty() {
+                let list = rest.join("\n");
+                foot = foot.child(
+                    div()
+                        .id("legend-more")
+                        .flex_none()
+                        .text_color(p.text2)
+                        .child(format!("+{}", rest.len()))
+                        .tooltip(move |window, cx| Tooltip::new(list.clone()).build(window, cx)),
                 );
             }
             for label in &l.labels {
@@ -244,7 +263,8 @@ impl HeftApp {
                 labels.push(el.when(alpha < 1., |d| d.opacity(alpha)).into_any_element());
             }
         }
-        let empty = layout.as_ref().is_none_or(|l| l.rects.is_empty());
+        // Without a layout the map is still being drawn.
+        let empty = layout.as_ref().map_or(self.running(), |l| l.rects.is_empty());
         let body = div()
             .id("map-body")
             .relative()
@@ -276,21 +296,27 @@ impl HeftApp {
 
     /// Pointer moved over the map (or left it): update the overlay only.
     fn map_hover(&mut self, pos: Option<Point<Pixels>>, cx: &mut Context<Self>) {
-        let new = pos.and_then(|pos| {
-            let (x, y) = self.map_point(pos)?;
-            let ix = self.tm.as_ref()?.hit(x, y)?;
-            Some((ix, point(px(x), px(y))))
-        });
-        if new == self.hover {
+        let at = pos.and_then(|pos| self.map_point(pos)).map(|(x, y)| point(px(x), px(y)));
+        self.hover_at(at, cx);
+    }
+
+    /// `at`: the pointer in map coordinates.
+    pub fn hover_at(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        let at = at.filter(|_| !self.snap.map_stale);
+        let new = at.and_then(|at| Some((self.tm.as_ref()?.hit(f32::from(at.x), f32::from(at.y))?, at)));
+        // The path is empty when the tree was locked at the first try.
+        let retry = new.is_some() && self.hover_path.is_empty();
+        if new == self.hover && !retry {
             return;
         }
-        if new.map(|n| n.0) != self.hover.map(|h| h.0) {
+        if retry || new.map(|n| n.0) != self.hover.map(|h| h.0) {
             let rect = new.and_then(|n| self.tm.as_ref().map(|l| l.rects[n.0]));
             self.hover_path = rect
                 .and_then(|r| {
                     let id = if r.id == NONE { r.owner } else { r.id };
-                    self.try_tree(|t| ((id.0 as usize) < t.len()).then(|| t.path(id).to_string_lossy().into_owned())).flatten()
+                    self.try_tree(|t| ((id.0 as usize) < t.len()).then(|| t.path(id))).flatten()
                 })
+                .map(|path| shown(&path.to_string_lossy()).into_owned())
                 .unwrap_or_default();
         }
         self.hover = new;
@@ -299,6 +325,9 @@ impl HeftApp {
 
     /// Click selects in the tree; double click zooms the map into the directory.
     fn map_click(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        if self.snap.map_stale {
+            return;
+        }
         let Some((x, y)) = self.map_point(ev.position) else { return };
         let Some(r) = self.tm.as_ref().and_then(|l| l.hit(x, y).map(|ix| l.rects[ix])) else { return };
         if ev.click_count >= 2 {
@@ -314,7 +343,7 @@ impl HeftApp {
     pub fn render_map_hover(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let mut root = div().relative().size_full().font_features(tabular());
-        let (Some(l), Some(b)) = (&self.tm, self.tm_bounds) else { return root };
+        let (Some(l), Some(b)) = (&self.tm.as_ref().filter(|_| !self.snap.map_stale), self.tm_bounds) else { return root };
         let (ox, oy) = (1., 1. + MAP_HEAD);
         let outline = |r: &TmRect, c: Hsla| div().absolute().left(px(ox + r.x)).top(px(oy + r.y)).w(px(r.w)).h(px(r.h)).border_1().border_color(c);
         if let Some(r) = self.selected.and_then(|sel| l.rects.iter().find(|r| r.id == sel)) {
@@ -382,7 +411,7 @@ impl HeftApp {
                         .border_t_1()
                         .border_color(p.divider)
                         .child(h_flex().gap_1p5().child(div().size(px(7.)).rounded_full().bg(c)).child(div().text_color(c).child(title)))
-                        .when(!note.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(p.text2).line_clamp(3).child(note))),
+                        .when(!note.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(p.text2).line_clamp(3).text_ellipsis().child(note))),
                 )
             });
         root.child(outline(r, if p.dark { rgb(0xffffff).into() } else { rgb(0x111111).into() })).child(tip)

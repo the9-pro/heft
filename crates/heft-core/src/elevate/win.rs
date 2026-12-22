@@ -1,15 +1,16 @@
 //! Small Win32 wrappers shared by the app side and the helper side.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LUID};
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES,
     TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, QueryFullProcessImageNameW};
 
 pub(crate) fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(Some(0)).collect()
@@ -25,6 +26,24 @@ unsafe impl Sync for Process {}
 impl Drop for Process {
     fn drop(&mut self) {
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// True when process `h` runs the file this process was started from. An update
+/// renames the file of a running program, so for this process itself false means
+/// that another version sits in its place now.
+pub(crate) fn same_image(h: HANDLE) -> bool {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) } == 0 {
+        return false;
+    }
+    let theirs = PathBuf::from(OsString::from_wide(&buf[..len as usize]));
+    let Ok(ours) = std::env::current_exe() else { return false };
+    // Resolved form first (subst drives, links); the plain strings when that fails.
+    match (std::fs::canonicalize(&theirs), std::fs::canonicalize(&ours)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => theirs.to_string_lossy().eq_ignore_ascii_case(&ours.to_string_lossy()),
     }
 }
 

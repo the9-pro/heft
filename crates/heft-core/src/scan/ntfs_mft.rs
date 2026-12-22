@@ -250,10 +250,11 @@ impl<'a> TreeSink<'a> {
         let mut t = self.tree.write();
         let mut held = 0;
         let mut added = Added::default();
-        for l in self.batch.drain(..) {
+        for mut l in self.batch.drain(..) {
             let Some(dir) = self.dirs.pop_front() else { break };
             let n = l.entries.len();
             let first = self.ctx.reserve(n);
+            self.ctx.claim_links(first, &mut l);
             let mut start = 0;
             loop {
                 let end = (start + HOLD_ENTRIES).min(n);

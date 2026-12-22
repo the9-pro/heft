@@ -4,8 +4,8 @@
 //! outlives the app.
 
 use super::client::{CONNS, MARKER};
-use super::proto::Msg;
-use super::win::{Process, enable_backup_privilege, other};
+use super::proto::{Msg, PROTECTED};
+use super::win::{Process, enable_backup_privilege, other, same_image};
 use crate::scan::privileged::Lister;
 use crate::scan::{Ctx, Listing, NativePath};
 use parking_lot::Mutex;
@@ -15,32 +15,17 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::AsRawHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, WaitForSingleObject};
 
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
-/// True when process `h` runs the same executable as this one.
-fn same_image(h: windows_sys::Win32::Foundation::HANDLE) -> bool {
-    use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
-    let mut buf = [0u16; 1024];
-    let mut len = buf.len() as u32;
-    if unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) } == 0 {
-        return false;
-    }
-    let theirs = PathBuf::from(OsString::from_wide(&buf[..len as usize]));
-    let Ok(ours) = std::env::current_exe() else { return false };
-    // Resolved form first (subst drives, links); the plain strings when that fails.
-    match (std::fs::canonicalize(&theirs), std::fs::canonicalize(&ours)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => theirs.to_string_lossy().eq_ignore_ascii_case(&ours.to_string_lossy()),
-    }
-}
-
-/// Hard link sets, one per scan of the app.
+/// Scans of the app, by session.
 type Sessions = Mutex<HashMap<u64, Arc<Ctx>>>;
 
 pub(crate) fn main(args: &[OsString]) -> Option<i32> {
@@ -56,6 +41,8 @@ fn serve(name: &str, parent_pid: u32) -> io::Result<()> {
     if !name.starts_with(r"\\.\pipe\heft-") {
         return Err(other("not a helper pipe"));
     }
+    // DLLs loaded from here on come from the system, not from the folder of the exe, which any program may write to.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
     enable_backup_privilege();
     let parent = unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, parent_pid) };
     if parent.is_null() {
@@ -102,7 +89,7 @@ fn connection(pipe: &File, sessions: &Sessions) -> io::Result<()> {
     let mut out = Vec::new();
     let mut pipe = pipe;
     Msg::Pong.write(&mut pipe, &mut out)?;
-    // The lister holds the root handle of its scan, so one per session.
+    // The lister belongs to the root of its scan, so one per session.
     let mut lister: Option<(u64, Lister)> = None;
     loop {
         let reply = match Msg::read(&mut pipe, &mut scratch)? {
@@ -122,10 +109,14 @@ fn connection(pipe: &File, sessions: &Sessions) -> io::Result<()> {
             }
             Msg::Delete { path, to_trash } => {
                 let path = PathBuf::from(OsString::from_wide(&path));
-                let r = if to_trash { crate::platform::trash(&path) } else { crate::platform::delete_permanently(&path) };
-                match r {
-                    Ok(()) => Msg::Result { code: 0, message: String::new() },
-                    Err(e) => Msg::Result { code: e.raw_os_error().unwrap_or(-1), message: e.to_string() },
+                if protected(&path) {
+                    Msg::Result { code: PROTECTED, message: String::new() }
+                } else {
+                    let remove = if to_trash { crate::platform::trash } else { crate::platform::delete_permanently };
+                    match remove(&path) {
+                        Ok(()) => Msg::Result { code: 0, message: String::new() },
+                        Err(e) => Msg::Result { code: e.raw_os_error().unwrap_or(-1), message: e.to_string() },
+                    }
                 }
             }
             Msg::MftScan { volume } => {
@@ -134,12 +125,37 @@ fn connection(pipe: &File, sessions: &Sessions) -> io::Result<()> {
             }
             Msg::EndSession { session } => {
                 sessions.lock().remove(&session);
+                lister = lister.filter(|(s, _)| *s != session);
                 continue;
             }
             _ => return Err(io::ErrorKind::InvalidData.into()),
         };
         reply.write(&mut pipe, &mut out)?;
     }
+}
+
+/// Never removed with administrator rights, whatever was asked: a drive as a
+/// whole, and the folders Windows, its programs and the user profiles are in.
+fn protected(path: &Path) -> bool {
+    if path.parent().is_none() {
+        return true;
+    }
+    // What cannot be opened is not removed either; the removal itself reports why.
+    let Ok(path) = crate::platform::names::exact(path) else { return false };
+    // A link is removed without what it points to.
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return false;
+    }
+    let real = std::fs::canonicalize(&path).unwrap_or(path);
+    let mut buf = [0u16; 512];
+    let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    let system = PathBuf::from(OsString::from_wide(&buf[..len.min(buf.len())]));
+    // PUBLIC is a folder next to the profiles.
+    let vars = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "PUBLIC"];
+    std::iter::once(system)
+        .chain(vars.iter().filter_map(std::env::var_os).map(PathBuf::from))
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .any(|p| p.starts_with(&real))
 }
 
 /// Stream the MFT of a volume: Progress frames while reading, then the

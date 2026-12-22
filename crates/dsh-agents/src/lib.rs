@@ -11,11 +11,21 @@
 //!
 //! Everything app-specific comes in one `App`. Files are written only under `App::dir` (`store`).
 
+/// Log lines go to stderr. `std`'s macro panics when the program that started this one has closed
+/// that pipe; a lost log line must not end the app.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 pub mod attach;
 mod backend;
 pub mod bridge;
 pub mod chats;
 mod claude;
+mod claude_auth;
 mod codex;
 mod codex_lock;
 pub mod detect;

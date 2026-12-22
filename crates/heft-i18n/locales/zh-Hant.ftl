@@ -63,7 +63,6 @@ mode-size = 大小
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = 磁碟用量
 mode-files = 檔案數
-mode-percent = 百分比
 
 # Tabs above the table.
 tab-tree = 樹狀檢視
@@ -79,6 +78,9 @@ col-files = 檔案數
 col-folders = 資料夾數
 # Share of the parent folder, drawn as a bar.
 col-percent = 上層佔比
+col-percent-tip-size = 佔所在資料夾的比例（依大小）
+col-percent-tip-allocated = 佔所在資料夾的比例（依磁碟用量）
+col-percent-tip-files = 佔所在資料夾的比例（依檔案數量）
 col-modified = 修改日期
 col-path = 路徑
 col-extension = 副檔名
@@ -86,10 +88,15 @@ col-extension = 副檔名
 table-scanning = 正在掃描…
 table-unreadable = 無法讀取此資料夾
 table-unreadable-hint = 請以系統管理員身分再試一次
+table-unreadable-hint-mac = 請在「系統設定 › 隱私權與安全性」中允許「完整磁碟取用權限」，然後重新掃描
 table-no-match = 沒有符合搜尋的項目
 table-empty = 此資料夾是空的
+table-missing = 找不到此資料夾
+table-missing-hint = 它可能已被移動或刪除，或其所在的磁碟機未連接
+table-no-findings = 助理沒有在這裡標記任何項目
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = 刪除中…
+table-shared-file = 此檔案位於磁碟上的多個位置，但只儲存一份。其大小只計入其中一處。
 panel-after-scan = 掃描完成後可用
 panel-empty = 這裡沒有可顯示的內容
 
@@ -128,6 +135,7 @@ status-files = 檔案
 status-folders = 資料夾
 status-size = 大小
 status-allocated = 磁碟用量
+status-system-volumes = macOS 本身還使用另外 { $size } 來存放啟動檔案和記憶體。本機快照佔用的空間也未計入。
 status-time = 時間
 # Scan speed.
 status-rate = { $n } 個檔案/秒
@@ -135,6 +143,7 @@ elev-waiting = 等待系統管理員核准…
 elev-queued = 掃描結束後會讀取受保護的資料夾
 elev-reading = 正在讀取受保護的資料夾…
 elev-done = 已讀取受保護的資料夾
+elev-partial = 部分資料夾仍受保護
 elev-declined = 未取得系統管理員權限
 # Folders the scan was not allowed to read.
 denied-count = { $n } 個無法存取
@@ -173,11 +182,31 @@ remove-trash-ok-mac = 移至垃圾桶
 remove-delete-ok = 刪除
 remove-cannot-undo = 此動作無法復原。
 remove-self-warning = 其中包含 Heft 本身，移除後 Heft 將無法運作。
+remove-shared-note = 其中一些檔案也被其他資料夾使用，因此釋放的空間可能少於其大小。
+remove-last-copy-warning = 就 Heft 所見，醒目標示的項目不會留下任何備份。
 remove-nothing = 沒有可移除的項目：這些路徑已不在掃描結果中
 remove-items = { $n } 個項目
 # A notification; $error is the system's message, usually in English.
 op-failed = 操作失敗：{ $error }
 internal-error = 內部錯誤：{ $error }。Heft 繼續執行，詳情見 { $log }
+crash-closed = Heft 因發生錯誤而關閉。詳細資料請見 { $log }
+crash-no-start = Heft 無法啟動：{ $error }。詳細資料請見 { $log }
+crash-folder-left-out = Heft 在顯示 { $folder } 時因發生錯誤而關閉，因此已在不開啟該資料夾的情況下重新啟動。詳細資料請見 { $log }
+mac-menu-about = 關於 Heft
+mac-menu-hide = 隱藏 Heft
+mac-menu-hide-others = 隱藏其他
+mac-menu-show-all = 顯示全部
+mac-menu-quit = 結束 Heft
+mac-menu-edit = 編輯
+mac-menu-undo = 還原
+mac-menu-redo = 重做
+mac-menu-cut = 剪下
+mac-menu-copy = 拷貝
+mac-menu-paste = 貼上
+mac-menu-select-all = 全選
+mac-menu-window = 視窗
+mac-menu-minimize = 最小化
+mac-menu-close = 關閉視窗
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -199,6 +228,9 @@ version-tip = 組建 { $build } · 關於與更新
 version-new-tip = 有新版本可用：{ $version }
 # Small button in the title bar.
 version-restart = 有新版本，請重新啟動
+version-restarting = 正在重新啟動…
+version-restart-waiting = 移除完成後 Heft 會重新啟動…
+version-restart-failed = 新版本未能啟動：{ $error }。此視窗仍可繼續使用。如果下次 Heft 打不開，請從發行頁面重新下載。
 
 ## About and updates (the window opened by a click on the version)
 
@@ -214,10 +246,12 @@ upd-check-now = 立即檢查
 upd-up-to-date = Heft 已是最新版本。
 # $error explains why, often in English (network messages).
 upd-check-failed = 無法檢查更新：{ $error }
+upd-check-failing = 上次成功檢查更新：{ $ago }。最近一次失敗：{ $error }
 upd-new-version = 有新版本可用：{ $version }
 # $done and $total are sizes.
 upd-downloading = 正在下載並驗證簽章… { $done } / { $total }
 upd-installed = 已安裝版本 { $version }
+upd-replaced = 已安裝較新的版本
 upd-restart-hint = 重新啟動 Heft 即可使用新版本，並會重新開啟同一個資料夾。
 upd-restart = 重新啟動
 upd-failed = 無法安裝更新
@@ -291,6 +325,7 @@ ai-can-free = 可釋出
 ai-nothing-yet = 目前還沒有標記任何項目。助理會檢視這次掃描的結果，並建議哪些可以安全移除；它不會自行刪除任何檔案。
 # Main button: the standard analysis.
 ai-analyze = 分析此磁碟
+ai-analyze-via = 透過 { $via } 運作。它讀取的資料夾和檔案名稱會傳送到那裡。
 # Under the big number of what can be freed.
 ai-safe-and-probably = 安全與應該安全的項目
 ai-what-takes = 空間都用在哪裡
@@ -301,13 +336,19 @@ ai-trash-selected-mac = 移至垃圾桶…
 ai-card-folders = { $n } 個資料夾
 ai-card-after = 移除後：
 ai-card-more = 另有 { $n } 個較小的項目
+ai-card-read-more = 更多
+ai-card-less = 收合
 ai-card-show = 顯示
 ai-card-ask = 詢問助理
 ai-card-hide = 隱藏
+ai-group-hidden = 已隱藏
+ai-card-restore = 重新顯示
 # Status texts.
 ai-status-offline = 助理無法使用
 ai-status-starting = 正在啟動助理
 ai-status-nokey = 請在助理設定中加入 DeepSeek API 金鑰
+ai-status-nokey-api = 請在助理設定中加入 { $provider } 金鑰
+ai-waiting = 助理準備好後立即開始
 ai-status-failed = 無法完成回答
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -332,6 +373,7 @@ chat-opening = 正在開啟對話…
 chat-intro-title = 需要什麼協助？
 chat-intro-body = 助理看得到這次掃描的結果：資料夾大小、檔案類型和檔案的新舊。它只會提出建議，要不要刪除永遠由你決定。
 chat-queue-held = 已排入佇列但尚未送出：回答已被停止
+chat-queue-unsent = 已排入佇列，尚未傳送
 chat-queue-waiting = 已排入佇列：回答結束後送出
 chat-send = 送出
 # Small button: put the queued message into the running answer.
@@ -343,6 +385,10 @@ chat-stopped = 已停止
 chat-compacting = 正在精簡對話記憶…
 chat-compacted = 已精簡對話記憶
 chat-compact-failed = 無法精簡對話記憶
+chat-not-saved = 尚未儲存（{ $error }）。Heft 會持續嘗試。若現在關閉，此對話或新金鑰可能會遺失。
+chat-open-failed = 無法開啟此對話：{ $error }
+chat-open-elsewhere = 此對話已在另一個 Heft 視窗中開啟。請在那裡繼續。
+chat-changed-elsewhere = 此對話已在另一個 Heft 視窗中繼續。請重新啟動 Heft 以在此開啟。
 # Labels in the developer details of a tool call.
 chat-tool = 工具
 chat-request = 要求
@@ -360,6 +406,19 @@ err-other-body = 助理無法完成這次回答。
 err-retry = 再試一次
 err-details = 開發人員詳細資料
 err-hide-details = 隱藏詳細資料
+err-provider-any = AI 供應商
+err-nokey-title-api = 助理需要 { $provider } 金鑰
+err-key-refused-title = { $provider } 不接受此金鑰
+err-key-refused-body = 請在助理設定中貼上正確的金鑰。
+err-balance-title = { $provider }：帳戶餘額不足
+err-balance-body = 請在供應商網站為帳戶儲值，然後再試一次。
+err-balance-action = 儲值
+err-limit-title = { $who } 目前無法回答
+err-limit-body = 額度已用完，或服務忙碌中。請稍候再試。
+err-network-title-api = 無法連線到 { $provider }
+err-signin-title = { $agent } 需要你重新登入
+err-signin-body = 請開啟 { $agent }，登入後再試一次。
+err-agent-title = { $agent } 無法回答
 
 ## The assistant: list of chats and settings
 
@@ -383,6 +442,13 @@ settings-key-ok = 金鑰可以使用。
 settings-key-ok-balance = 金鑰可以使用。餘額：{ $balance }
 settings-key-rejected = DeepSeek 不接受這組金鑰。請移除後貼上正確的金鑰。
 settings-key-offline = 無法連線到 DeepSeek 驗證金鑰，但金鑰已儲存。
+settings-key-no-balance = 金鑰有效，但帳戶餘額不足（{ $balance }）。請儲值，否則提問會失敗。
+settings-key-not-stored = 無法儲存金鑰：{ $error }
+settings-key-unreadable = 無法讀取先前儲存的金鑰。請重新貼上。
+settings-key-change-lost = 對 API 金鑰的最後一次變更未能儲存（{ $error }），Heft 關閉後會遺失。請開啟助理設定，移除金鑰後重新輸入。如果 macOS 要求存取鑰匙圈，請允許。
+settings-key-none = 不需金鑰即可使用
+settings-key-optional = 如果伺服器不需要金鑰，請留空。
+settings-engine-failed = 助理的這個部分未能啟動，因此目前無法使用金鑰。請重新啟動 Heft 再試一次。{ $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = 前往 platform.deepseek.com 取得金鑰
 settings-model = 模型
@@ -476,8 +542,13 @@ detect-old-downloads-title = 「下載」中舊的安裝程式與磁碟映像
 detect-old-downloads-consequence = 需要重新安裝時再下載即可
 detect-big-old-title = 超過一年未使用的大型檔案
 detect-big-old-consequence = 視檔案而定：請逐一確認
-detect-duplicates-title = 看起來重複的大型檔案
-detect-duplicates-consequence = 不同資料夾中有相同名稱和大小的檔案；只需保留一份（不會比對內容）
+detect-extra-copies-title = 看起來是多餘備份的大型檔案
+detect-extra-copies-consequence = 每個檔案會保留一份；僅比較了名稱和大小，因此移除前請先開啟檔案確認
+detect-last-copies-consequence = 其中一些檔案，Heft 找不到會保留下來的備份；僅比較了名稱和大小，因此移除前請確認你還有另一份備份
+detect-old-archives-title = 下載資料夾中的舊壓縮檔
+detect-old-archives-consequence = 可能是照片、備份或工作檔案的唯一副本：請先查看內容
+detect-win-update-title = 已下載的 Windows 更新
+detect-win-update-consequence = Windows 會重新下載仍然需要的更新
 detect-recycle-title = 資源回收筒
 detect-recycle-title-mac = 垃圾桶
 detect-recycle-consequence = 已刪除的檔案將無法再還原
@@ -540,6 +611,8 @@ settings-agent-note = 使用您的 { $agent } 訂閱及其額度。Heft 只提�
 settings-provider = 供應商
 settings-provider-custom = 相容 OpenAI
 settings-api-base = 位址（基礎 URL），按 Enter 儲存
+settings-api-base-bad = 無法使用此位址。請以 https:// 開頭。http:// 位址僅適用於本機和區域網路。
+settings-api-base-missing = 請先輸入伺服器位址，例如 http://localhost:11434/v1。
 settings-api-model = 模型，按 Enter 儲存
 settings-api-key = { $provider } 金鑰
 settings-api-key-store-win = 已加密儲存在這個 Windows 使用者帳戶下（DPAPI）；不會再次顯示，也只會傳送給 { $provider }。
@@ -556,3 +629,51 @@ settings-models-refresh = 重新整理清單
 settings-models-refreshing = 正在重新整理清單…
 settings-models-more = 更多模型：{ $n }。在下方搜尋（按 Enter 選擇）
 settings-model-use = 使用「{ $name }」
+drive-reading = 正在讀取…
+drive-unavailable = 目前無法使用
+opening-folder = 正在開啟 { $path }…
+elev-failed = 系統管理員權限未能啟動。請再試一次
+elev-restart = 請重新啟動 Heft 以完成更新，然後再試一次
+item-gone = 此項目已不在磁碟上，已從清單中移除
+remove-admin-title = 需要系統管理員權限
+remove-admin-trash = Windows 不允許 Heft 在沒有系統管理員權限的情況下移除此項目。要以系統管理員身分將其移至資源回收筒嗎？
+remove-admin-delete = Windows 不允許 Heft 在沒有系統管理員權限的情況下移除此項目。要以系統管理員身分永久刪除嗎？此動作無法復原。
+remove-admin-ok = 以系統管理員身分移除
+remove-other-disk = 未移除：此資料夾指向另一個磁碟或系統資料夾，其中的所有內容都會被刪除。Heft 沒有統計其內容
+refused-bin-name = 由於此項目或其所在資料夾的名稱，Windows 無法將其放入資源回收筒。要移除它，請按一下滑鼠右鍵並選擇「永久刪除」
+refused-shell-name = Windows 無法開啟此項目：其名稱或所在資料夾的名稱以句點或空格結尾，或為系統保留名稱
+refused-unclear-name = 名稱包含 Windows 無法處理的字元，或與此處的另一個項目無法區分。未做任何變更
+refused-mount = 此資料夾內連接了另一個磁碟：{ $path }。請先中斷連接，否則其中的所有內容都會被刪除
+refused-mac-trash = { $error } 如果 macOS 不允許 Heft 移除此項目，請在 Finder 中將其移至垃圾桶
+err-setup-title = 助理無法啟動
+err-setup-settings = 開啟設定
+agent-missing = 在這部電腦上找不到 { $agent }。請安裝並登入後再試一次，或在設定中選擇其他選項。
+agent-signed-out = { $agent } 尚未登入。請先開啟 { $agent } 登入一次，然後再試一次，或在設定中選擇其他選項。
+snapshot-lost = 資料夾無法使用
+snapshot-lost-tip = 無法讀取此資料夾：其所在的磁碟機可能已中斷連接。請連接後按 F5；在此之前顯示的是上次掃描的結果。
+remove-size-folder = 佔用磁碟 { $size }，共 { $n } 個檔案
+remove-warn-system = 系統和你的程式需要此資料夾。沒有它們可能無法正常運作。
+remove-warn-system-file = 此檔案由系統自行管理。請勿手動刪除。
+remove-warn-git = 這裡保存著專案的歷史記錄。尚未上傳到其他地方的工作將會遺失。
+remove-warn-browser = 此處保存著瀏覽器的書籤、密碼、瀏覽記錄和登入狀態。
+remove-warn-installer = 已安裝的程式需要它來修復、更新或解除安裝。
+remove-warn-keep = Heft 建議保留此資料夾：仍有程式需要它。
+remove-binned = { $size } 已移至資源回收筒。清空資源回收筒後空間才會釋放。
+remove-binned-mac = { $size } 已移至垃圾桶。清空垃圾桶後空間才會釋放。
+remove-bin-open = 開啟資源回收筒
+remove-bin-open-mac = 開啟垃圾桶
+remove-bin-refuse = 此項目已在資源回收筒中。請清空資源回收筒以釋放空間。
+remove-bin-refuse-mac = 此項目已在垃圾桶中。請清空垃圾桶以釋放空間。
+ai-bin-hint = 清空資源回收筒即可釋放這部分空間。
+ai-bin-hint-mac = 清空垃圾桶即可釋放這部分空間。
+remove-failed = 未移除：{ $total } 項中有 { $n } 項
+remove-partial = 其中的部分檔案可能已被刪除（{ $error }）。請重新掃描以查看剩餘內容。
+remove-at-least = 至少 { $size }
+remove-uncounted-warning = Heft 沒有統計到這裡的全部內容：實際移除的會比顯示的多。
+refused-protected = 這是整個磁碟，或者其中包含 Windows、已安裝的程式或使用者設定檔。Heft 不會以系統管理員身分移除它。未做任何變更
+remove-admin-needed = 需要系統管理員權限才能移除的項目：{ $n }
+remove-admin-continue = 繼續…
+remove-failed-internal = 內部錯誤
+ai-removing = 正在移除 { $n }/{ $total }…
+close-removing = 仍在移除 { $n } 個項目。完成後 Heft 會關閉。再次關閉可立即關閉。
+restart-removing = 仍在移除 { $n } 個項目。完成後 Heft 會重新啟動。

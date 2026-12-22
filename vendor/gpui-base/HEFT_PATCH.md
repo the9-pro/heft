@@ -1,8 +1,9 @@
 # gpui-base 0.9.1, changed for Heft
 
 Copy of the crates.io package `gpui-base` 0.9.1 (Longbridge gpui-kit), Apache-2.0 (`LICENSE-APACHE`).
-Plugged in by `[patch.crates-io]` in the root `Cargo.toml`. Every change is marked `heft: rtl`; all of them
-are in `src/text/inline_flow.rs` (markdown paragraphs with inline code, images or custom inline nodes,
+Plugged in by `[patch.crates-io]` in the root `Cargo.toml`. Every change is marked `heft: rtl` or
+`heft: wheel` (the wheel step in `src/input/base/state.rs`, see `vendor/gpui-pre/HEFT_PATCH.md`); the `heft: rtl` ones are
+in `src/text/inline_flow.rs` (markdown paragraphs with inline code, images or custom inline nodes,
 such as the assistant's answers in the chat).
 
 ## What and why

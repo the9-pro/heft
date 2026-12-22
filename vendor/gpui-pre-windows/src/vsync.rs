@@ -69,10 +69,15 @@ fn get_dwm_interval() -> Result<Duration> {
     // Check for interval values that are impossibly low. A 29 microsecond
     // interval was seen (from a qpcRefreshPeriod of 60).
     if interval < VSYNC_INTERVAL_THRESHOLD {
-        Ok(retrieve_duration(
-            timing_info.rateRefresh.uiDenominator as u64,
-            timing_info.rateRefresh.uiNumerator as u64,
-        ))
+        // heft: vsync. Upstream divided by the rate in millions, zero for a plain 60/1, and the panic
+        // ended the thread that drives every repaint.
+        let rate = timing_info.rateRefresh;
+        let seconds = rate.uiDenominator as f64 / rate.uiNumerator as f64;
+        Ok(if (0.001..=0.1).contains(&seconds) {
+            Duration::from_secs_f64(seconds)
+        } else {
+            DEFAULT_VSYNC_INTERVAL
+        })
     } else {
         Ok(interval)
     }
@@ -80,7 +85,8 @@ fn get_dwm_interval() -> Result<Duration> {
 
 #[inline]
 fn retrieve_duration(counts: u64, ticks_per_second: u64) -> Duration {
-    let ticks_per_microsecond = ticks_per_second / 1_000_000;
+    // heft: vsync. The counter may tick slower than once per microsecond.
+    let ticks_per_microsecond = (ticks_per_second / 1_000_000).max(1);
     Duration::from_micros(counts / ticks_per_microsecond)
 }
 

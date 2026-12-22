@@ -66,7 +66,6 @@ mode-size = Size
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = On disk
 mode-files = Files
-mode-percent = Percent
 
 # Tabs above the table.
 tab-tree = Tree
@@ -82,6 +81,10 @@ col-files = Files
 col-folders = Folders
 # Share of the parent folder, drawn as a bar.
 col-percent = % of parent
+# Tooltip of that column: what the share is counted by (the mode buttons Size, On disk, Files).
+col-percent-tip-size = Share of the folder it is in, by size
+col-percent-tip-allocated = Share of the folder it is in, by space on disk
+col-percent-tip-files = Share of the folder it is in, by number of files
 col-modified = Modified
 col-path = Path
 col-extension = Extension
@@ -89,10 +92,18 @@ col-extension = Extension
 table-scanning = Scanning…
 table-unreadable = This folder could not be read
 table-unreadable-hint = Try again as administrator
+table-unreadable-hint-mac = Allow Full Disk Access in System Settings › Privacy & Security, then scan again
 table-no-match = Nothing matches the search
 table-empty = This folder is empty
+# The scanned folder is gone, or it is on a drive that is not plugged in. A "Try again" button (err-retry) is below the hint.
+table-missing = This folder was not found
+table-missing-hint = It may have been moved or deleted, or its drive is not connected
+# "Show only the assistant's findings" is on and nothing in this folder is flagged.
+table-no-findings = The assistant has not flagged anything here
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = deleting…
+# Tooltip of the size of a file that can be reached from several places (hard links).
+table-shared-file = This file is in several places on the disk but is stored once. Its size is counted at one of them only.
 panel-after-scan = Available when the scan ends
 panel-empty = Nothing to show here
 
@@ -134,6 +145,8 @@ status-files = Files
 status-folders = Folders
 status-size = Size
 status-allocated = On disk
+# Tooltip of "On disk" on macOS.
+status-system-volumes = macOS itself uses another { $size } for startup files and memory. Space held by local snapshots is not counted either.
 status-time = Time
 # Scan speed.
 status-rate = { $n } files/s
@@ -141,6 +154,8 @@ elev-waiting = Waiting for administrator approval…
 elev-queued = Protected folders will be read when the scan ends
 elev-reading = Reading protected folders…
 elev-done = Protected folders read
+# Shown instead of elev-done when some folders could still not be read.
+elev-partial = Some folders are still protected
 elev-declined = Administrator access declined
 # Folders the scan was not allowed to read.
 denied-count = { $n } without access
@@ -179,6 +194,9 @@ remove-trash-ok-mac = Move to Trash
 remove-delete-ok = Delete
 remove-cannot-undo = This cannot be undone.
 remove-self-warning = This contains Heft itself. Heft will stop working after removal.
+# The item holds files that are also reachable from another folder (hard links).
+remove-shared-note = Some of these files are also used from other folders, so this may free less space than its size.
+remove-last-copy-warning = As far as Heft can see, no copy of the highlighted items will be left.
 remove-nothing = Nothing to remove: these paths are no longer in the scan
 remove-items = { $n ->
     [one] { $n } item
@@ -188,6 +206,32 @@ remove-items = { $n ->
 op-failed = Did not work: { $error }
 # A notification after a part of Heft failed and was stopped; $error is the program's message in English, $log the path of the log file.
 internal-error = Internal error: { $error }. Heft keeps working; details are in { $log }
+# A system message box when Heft crashed several times in a row and is not started again. $log is the path of the log file.
+crash-closed = Heft had to close because of an error. Details are in { $log }
+# A system message box when the window cannot be opened at all; $error is the program's message, usually in English.
+crash-no-start = Heft could not start: { $error }. Details are in { $log }
+# A notification on the start screen, after Heft crashed twice with this folder open and was started again without it.
+crash-folder-left-out = Heft closed because of an error while showing { $folder }, so it started without that folder. Details are in { $log }
+
+## The menu bar on macOS (use the words macOS itself uses for these items)
+
+mac-menu-about = About Heft
+mac-menu-hide = Hide Heft
+mac-menu-hide-others = Hide Others
+mac-menu-show-all = Show All
+mac-menu-quit = Quit Heft
+# Menu with undo, cut, copy, paste.
+mac-menu-edit = Edit
+mac-menu-undo = Undo
+mac-menu-redo = Redo
+mac-menu-cut = Cut
+mac-menu-copy = Copy
+mac-menu-paste = Paste
+mac-menu-select-all = Select All
+# Menu with the window's own commands.
+mac-menu-window = Window
+mac-menu-minimize = Minimize
+mac-menu-close = Close Window
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -209,6 +253,9 @@ version-tip = Build { $build } · About and updates
 version-new-tip = New version available: { $version }
 # Small button in the title bar.
 version-restart = New version available: restart
+version-restarting = Restarting…
+version-restart-waiting = Heft restarts when the removal is finished…
+version-restart-failed = The new version did not start: { $error }. This window keeps working. If Heft does not open next time, download it again from the release page.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -224,10 +271,12 @@ upd-check-now = Check now
 upd-up-to-date = Heft is up to date.
 # $error explains why, often in English (network messages).
 upd-check-failed = Could not check for updates: { $error }
+upd-check-failing = Last successful update check: { $ago }. The latest one failed: { $error }
 upd-new-version = New version available: { $version }
 # $done and $total are sizes.
 upd-downloading = Downloading and checking the signature… { $done } / { $total }
 upd-installed = Installed version { $version }
+upd-replaced = A newer version is already installed
 upd-restart-hint = Restart Heft to run it. The same folder opens again.
 upd-restart = Restart
 upd-failed = The update was not installed
@@ -305,6 +354,8 @@ ai-can-free = Can be freed
 ai-nothing-yet = Nothing is flagged yet. The assistant looks at this scan and suggests what is safe to remove; it never deletes anything itself.
 # Main button: the standard analysis.
 ai-analyze = Analyse this disk
+# Under the button above; a click opens the assistant settings. $via: "Claude Code · sonnet", "DeepSeek · deepseek-flash".
+ai-analyze-via = Works through { $via }. Folder and file names it reads are sent there.
 # Under the big number of what can be freed.
 ai-safe-and-probably = safe and probably safe
 ai-what-takes = What takes the space
@@ -324,13 +375,22 @@ ai-card-more = { $n ->
     [one] + { $n } smaller one
    *[other] + { $n } smaller ones
 }
+# Small links under a long description: show all of it, show only its start.
+ai-card-read-more = More
+ai-card-less = Less
 ai-card-show = Show
 ai-card-ask = Ask the assistant
 ai-card-hide = Hide
+# Group title: the suggestions the person hid, and the button that brings one back.
+ai-group-hidden = Hidden
+ai-card-restore = Show again
 # Status texts.
 ai-status-offline = the assistant is not available
 ai-status-starting = starting the assistant
 ai-status-nokey = add a DeepSeek API key in the assistant settings
+ai-status-nokey-api = add a { $provider } key in the assistant settings
+# After a click on "Analyse this disk" while the assistant is still starting.
+ai-waiting = Starts as soon as the assistant is ready
 ai-status-failed = the answer failed
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -355,6 +415,7 @@ chat-opening = Opening the chat…
 chat-intro-title = How can I help?
 chat-intro-body = The assistant sees this scan: folder sizes, file types and ages. It only recommends; deleting is always your click.
 chat-queue-held = Queued, not sent: the answer was stopped
+chat-queue-unsent = Queued, not sent yet
 chat-queue-waiting = Queued: goes out after the answer
 chat-send = Send
 # Small button: put the queued message into the running answer.
@@ -366,6 +427,10 @@ chat-stopped = Stopped
 chat-compacting = Shortening the conversation memory…
 chat-compacted = Conversation memory shortened
 chat-compact-failed = Could not shorten the conversation memory
+chat-not-saved = Not saved yet ({ $error }). Heft keeps trying. If you close it now, this chat or a new key may be lost.
+chat-open-failed = This chat could not be opened: { $error }
+chat-open-elsewhere = This chat is open in another Heft window. Continue it there.
+chat-changed-elsewhere = This chat was continued in another Heft window. Restart Heft to open it here.
 # Labels in the developer details of a tool call.
 chat-tool = Tool
 chat-request = Request
@@ -383,6 +448,20 @@ err-other-body = The assistant could not finish this answer.
 err-retry = Try again
 err-details = Details for developers
 err-hide-details = Hide details
+# { $provider }: DeepSeek, OpenAI and so on, or err-provider-any. { $agent }: Claude Code or Codex.
+err-provider-any = AI provider
+err-nokey-title-api = The assistant needs a { $provider } key
+err-key-refused-title = { $provider } did not accept the key
+err-key-refused-body = Paste the right key in the assistant settings.
+err-balance-title = { $provider }: no money left on the account
+err-balance-body = Top up the account on the provider's website, then try again.
+err-balance-action = Top up
+err-limit-title = { $who } cannot answer now
+err-limit-body = The limit is used up or the service is busy. Wait a little and try again.
+err-network-title-api = No connection to { $provider }
+err-signin-title = { $agent } needs you to sign in again
+err-signin-body = Open { $agent }, sign in, then try again.
+err-agent-title = { $agent } could not answer
 
 ## The assistant: list of chats and settings
 
@@ -406,6 +485,13 @@ settings-key-ok = The key works.
 settings-key-ok-balance = The key works. Balance: { $balance }
 settings-key-rejected = DeepSeek did not accept this key. Remove it and paste the right one.
 settings-key-offline = Could not reach DeepSeek to check the key; it is saved.
+settings-key-no-balance = The key works, but there is no money left on the account ({ $balance }). Top it up, or the questions will fail.
+settings-key-not-stored = The key could not be saved: { $error }
+settings-key-unreadable = The key saved earlier could not be read. Paste it again.
+settings-key-change-lost = The last change to your API key was not saved ({ $error }) and is lost when Heft closes. Open the assistant settings, remove the key and enter it again. If macOS asks for access to the Keychain, allow it.
+settings-key-none = Works without a key
+settings-key-optional = Leave this empty if the server needs no key.
+settings-engine-failed = This part of the assistant could not start, so a key cannot be used now. Restart Heft to try again. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Get a key at platform.deepseek.com
 settings-model = Model
@@ -502,8 +588,13 @@ detect-old-downloads-title = Old installers and disk images in Downloads
 detect-old-downloads-consequence = download again if you need to reinstall
 detect-big-old-title = Big files untouched for over a year
 detect-big-old-consequence = depends on the file: check each one
-detect-duplicates-title = Large files that look duplicated
-detect-duplicates-consequence = same name and size in different folders; keep one copy (contents not compared)
+detect-extra-copies-title = Large files that look like extra copies
+detect-extra-copies-consequence = one copy of each stays; only names and sizes were compared, so open a file before you remove it
+detect-last-copies-consequence = for some of these Heft found no copy that would stay; only names and sizes were compared, so check that you have another copy before you remove them
+detect-old-archives-title = Old archives in Downloads
+detect-old-archives-consequence = may be the only copy of photos, backups or work: look inside first
+detect-win-update-title = Downloaded Windows updates
+detect-win-update-consequence = Windows downloads the updates it still needs again
 detect-recycle-title = Recycle Bin
 detect-recycle-title-mac = Trash
 detect-recycle-consequence = deleted files can no longer be restored
@@ -569,6 +660,8 @@ settings-agent-note = Works on your { $agent } subscription and its limits. Heft
 settings-provider = Provider
 settings-provider-custom = OpenAI-compatible
 settings-api-base = Address (base URL), Enter to save
+settings-api-base-bad = This address cannot be used. Start it with https://. An http:// address works only for this computer and your local network.
+settings-api-base-missing = Type the address of the server first, for example http://localhost:11434/v1.
 settings-api-model = Model, Enter to save
 settings-api-key = { $provider } key
 settings-api-key-store-win = Stored encrypted for this Windows user (DPAPI); never shown again or sent anywhere but { $provider }.
@@ -585,3 +678,72 @@ settings-models-refresh = Refresh the list
 settings-models-refreshing = updating the list…
 settings-models-more = More models: { $n }. Find one below (Enter to choose)
 settings-model-use = Use “{ $name }”
+
+# Drives on the start screen and opening a folder
+drive-reading = Reading…
+drive-unavailable = Not available now
+opening-folder = Opening { $path }…
+elev-failed = Administrator access did not start. Try again
+elev-restart = Restart Heft to finish the update, then try again
+item-gone = This item is no longer on the disk. It was removed from the list
+remove-admin-title = Administrator rights needed
+remove-admin-trash = Windows does not let Heft remove this without administrator rights. Move it to the Recycle Bin as administrator?
+remove-admin-delete = Windows does not let Heft remove this without administrator rights. Delete it permanently as administrator? This cannot be undone.
+remove-admin-ok = Remove as administrator
+remove-other-disk = Not removed: this folder leads to another disk or to a system folder, and everything there would be deleted. Heft did not count its contents
+refused-bin-name = Windows cannot put this in the Recycle Bin because of its name or the name of a folder it is in. To remove it, right-click it and choose “Delete permanently”
+refused-shell-name = Windows cannot open this: its name, or the name of a folder it is in, ends with a dot or a space or is reserved by the system
+refused-unclear-name = the name contains characters Windows cannot handle, or cannot be told apart from another item here. Nothing was changed
+refused-mount = another disk is connected inside this folder: { $path }. Disconnect it first, otherwise everything on it would be deleted
+# macOS: { $error } is the system's own message
+refused-mac-trash = { $error } If macOS does not let Heft remove this item, move it to the Trash in Finder
+err-setup-title = The assistant cannot start
+err-setup-settings = Open settings
+agent-missing = { $agent } was not found on this computer. Install it and sign in, then try again, or choose another option in the settings.
+agent-signed-out = { $agent } is not signed in. Open { $agent } once and sign in, then try again, or choose another option in the settings.
+
+## Removing, and a folder whose drive is away
+snapshot-lost = folder not available
+snapshot-lost-tip = The folder could not be read: its drive may be disconnected. Connect it and press F5; until then the last scan is shown.
+# $size is a size, $n the number of files in the folder.
+remove-size-folder = { $n ->
+    [one] { $size } on disk, { $n } file
+   *[other] { $size } on disk, { $n } files
+}
+remove-warn-system = The system and your programs need this folder. Without it they may stop working.
+remove-warn-system-file = The system manages this file itself. Do not delete it by hand.
+remove-warn-git = This holds the history of a project. Work that was not uploaded elsewhere will be lost.
+remove-warn-browser = Bookmarks, passwords, history and logins of a browser are kept here.
+remove-warn-installer = Installed programs need this to be repaired, updated or uninstalled.
+remove-warn-keep = Heft advises to keep this folder: something still needs it.
+# $size is what went to the bin.
+remove-binned = { $size } moved to the Recycle Bin. The space becomes free when the bin is emptied.
+remove-binned-mac = { $size } moved to the Trash. The space becomes free when the Trash is emptied.
+remove-bin-open = Open Recycle Bin
+remove-bin-open-mac = Open Trash
+remove-bin-refuse = This is already in the Recycle Bin. Empty the bin to free the space.
+remove-bin-refuse-mac = This is already in the Trash. Empty the Trash to free the space.
+ai-bin-hint = Empty the Recycle Bin to free this space.
+ai-bin-hint-mac = Empty the Trash to free this space.
+# Followed by the list of what was not removed, with the reasons.
+remove-failed = Not removed: { $n } of { $total }
+# $error is the system's message.
+remove-partial = some of its files may already be deleted ({ $error }). Rescan to see what is left.
+# Instead of an amount: the folder was not counted to the end.
+remove-at-least = at least { $size }
+remove-uncounted-warning = Heft has not counted everything in here: more will be removed than is shown.
+# A refusal, after the path.
+refused-protected = this is a whole drive, or it holds Windows, the installed programs or the user profiles. Heft does not remove that as administrator. Nothing was changed
+# A notice with the button below it, which opens the question.
+remove-admin-needed = Items that need administrator rights to be removed: { $n }
+remove-admin-continue = Continue…
+remove-failed-internal = internal error
+ai-removing = Removing { $n } of { $total }…
+close-removing = { $n ->
+    [one] Still removing { $n } item. Heft will close when it is done. Close it again to close right now.
+   *[other] Still removing { $n } items. Heft will close when they are done. Close it again to close right now.
+}
+restart-removing = { $n ->
+    [one] Still removing { $n } item. Heft will restart when it is done.
+   *[other] Still removing { $n } items. Heft will restart when they are done.
+}

@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 pub(crate) enum Msg {
     Ping,
     /// List one directory. `session` stands for one scan of the app: it
-    /// selects the hard link set and the root that file ids are relative to
+    /// selects the root that file ids are relative to
     /// (`root`, `local_ntfs` describe the scan the first time it is seen).
     ListDir { session: u64, local_ntfs: bool, root: Vec<u16>, path: NativePath },
     Delete { path: Vec<u16>, to_trash: bool },
@@ -21,12 +21,15 @@ pub(crate) enum Msg {
     EndSession { session: u64 },
     Pong,
     Listing(Listing),
-    /// Outcome of Delete: OS error code (0 = ok) and a message.
+    /// Outcome of Delete: OS error code (0 = ok, or `PROTECTED`) and a message.
     Result { code: i32, message: String },
     Progress { files: u64, dirs: u64, bytes: u64, allocated: u64 },
     /// End of an MftScan stream; `ok` false when nothing could be read.
     End { ok: bool },
 }
+
+/// `Result::code` of an item the helper did not touch, see `helper::protected`.
+pub(crate) const PROTECTED: i32 = -2;
 
 /// Upper bound of one frame, a guard against a corrupted length.
 const MAX_FRAME: usize = 256 << 20;
@@ -74,13 +77,18 @@ pub(crate) fn encode_listing(l: &Listing, out: &mut Vec<u8>) {
     // `subdirs` is in entry order: one for every entry with `enter`.
     let mut subdirs = l.subdirs.iter();
     for e in &l.entries {
-        out.push(kind_code(e.kind) | (e.boundary as u8) << 2 | (e.enter as u8) << 3);
+        let has_id = e.id != (0, 0);
+        out.push(kind_code(e.kind) | (e.boundary as u8) << 2 | (e.enter as u8) << 3 | (has_id as u8) << 4);
         out.extend_from_slice(&e.name_len.to_le_bytes());
         out.extend_from_slice(&e.size.to_le_bytes());
         out.extend_from_slice(&e.allocated.to_le_bytes());
         out.extend_from_slice(&e.mtime.to_le_bytes());
         let off = e.name_off as usize;
         out.extend_from_slice(&l.names.as_bytes()[off..off + e.name_len as usize]);
+        if has_id {
+            out.extend_from_slice(&e.id.0.to_le_bytes());
+            out.extend_from_slice(&e.id.1.to_le_bytes());
+        }
         if e.enter {
             put_path(out, subdirs.next().map_or(&NativePath::Id(0, 0), |s| &s.1));
         }
@@ -149,8 +157,12 @@ fn decode_listing(r: &mut Rd) -> Option<Listing> {
             2 => NodeKind::Symlink,
             _ => NodeKind::Other,
         };
+        let id = if bits & 16 != 0 { (r.u64()?, r.u64()?) } else { (0, 0) };
         let enter = if bits & 8 != 0 { Some(r.path()?) } else { None };
         l.push(name_off, kind, size, allocated, mtime as i64, bits & 4 != 0, enter);
+        if let Some(e) = l.entries.last_mut() {
+            e.id = id;
+        }
     }
     Some(l)
 }

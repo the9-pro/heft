@@ -4,7 +4,8 @@
 use crate::bytecode::{self, Pack};
 use crate::image_ops::Images;
 use crate::net::Net;
-use crate::store::{Op, Record, Store};
+use crate::record::Record;
+use crate::store::{Op, StatusRef, Store};
 use crate::{Config, Timed};
 use rquickjs::{ArrayBuffer, CatchResultExt, Context, Ctx, Function, Object, Promise, Runtime, TypedArray, Value};
 use serde_json::Value as Json;
@@ -33,6 +34,8 @@ pub enum Msg {
     NetEnd { id: u64 },
     NetErr { id: u64, message: String },
     ToolDone { call_id: f64, result: Result<String, String> },
+    /// `Store::changed_elsewhere`.
+    Changed { part: String, reply: Reply },
     Shutdown,
 }
 
@@ -50,6 +53,32 @@ struct State {
 }
 
 fn throw(ctx: &Ctx<'_>, msg: &str) -> rquickjs::Error { rquickjs::Exception::throw_type(ctx, msg) }
+
+/// JSON made by JS. A string there may hold half of a surrogate pair (an emoji cut in two by a provider),
+/// written as a `\ud83d` escape that serde refuses: such halves become U+FFFD.
+fn from_js<T: serde::de::DeserializeOwned>(json: &str) -> serde_json::Result<T> {
+    serde_json::from_str(json).or_else(|_| serde_json::from_str(&mend(json)))
+}
+
+fn mend(json: &str) -> String {
+    let unit = |at: usize| json.get(at..at + 6).filter(|s| s.starts_with("\\u")).and_then(|s| u16::from_str_radix(&s[2..], 16).ok());
+    let mut out = String::with_capacity(json.len());
+    let mut at = 0;
+    while let Some(i) = json[at..].find('\\').map(|i| at + i) {
+        out.push_str(&json[at..i]);
+        let len = match unit(i) {
+            Some(0xD800..=0xDBFF) if matches!(unit(i + 6), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => { out.push('\u{FFFD}'); at = i + 6; continue }
+            Some(_) => 6,
+            None => 2,
+        };
+        at = (i + len).min(json.len());
+        out.push_str(&json[i..at]);
+    }
+    out.push_str(&json[at..]);
+    out
+}
+
 fn bytes_of<'a>(b: &'a TypedArray<'_, u8>) -> &'a [u8] { unsafe { b.as_bytes() }.unwrap_or(&[]) }
 
 fn host_object<'js>(ctx: &Ctx<'js>, st: &Rc<RefCell<State>>) -> rquickjs::Result<Object<'js>> {
@@ -153,7 +182,8 @@ fn host_object<'js>(ctx: &Ctx<'js>, st: &Rc<RefCell<State>>) -> rquickjs::Result
     let s = st.clone();
     h.set("idbCommit", Function::new(ctx.clone(), move |ops: String, blob: TypedArray<'js, u8>| -> String {
         let ops: Vec<Op> = match serde_json::from_str(&ops) { Ok(o) => o, Err(e) => return format!("bad ops: {e}") };
-        match s.borrow_mut().store.commit(ops, bytes_of(&blob)) { Ok(_) => String::new(), Err(e) => { eprintln!("[store] commit failed: {e}"); e } }
+        s.borrow_mut().store.commit(ops, bytes_of(&blob));
+        String::new()
     })?)?;
 
     // ---- images (sharp shim)
@@ -189,15 +219,18 @@ fn host_object<'js>(ctx: &Ctx<'js>, st: &Rc<RefCell<State>>) -> rquickjs::Result
         let mut st = s.borrow_mut();
         st.events.remove(&(cid as u64));
         if let Some(r) = st.replies.remove(&(cid as u64)) {
-            let v: Json = serde_json::from_str(&json).unwrap_or(Json::Null);
-            let _ = r.send(if ok { Ok(v) } else { Err(v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())) });
+            let _ = r.send(match from_js::<Json>(&json) {
+                Ok(v) if ok => Ok(v),
+                Ok(v) => Err(v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())),
+                Err(e) => Err(format!("unreadable answer: {e}")),
+            });
         }
     })?)?;
     let s = st.clone();
     h.set("event", Function::new(ctx.clone(), move |cid: f64, json: String| {
         let st = s.borrow();
         if let Some(tx) = st.events.get(&(cid as u64)) {
-            match serde_json::from_str::<Timed>(&json) { Ok(e) => { let _ = tx.send(e); } Err(e) => eprintln!("[host] bad event {e}: {}", &json[..json.len().min(200)]) }
+            match from_js::<Timed>(&json) { Ok(e) => { let _ = tx.send(e); } Err(e) => eprintln!("[host] bad event {e}: {}", json.chars().take(200).collect::<String>()) }
         }
     })?)?;
     let s = st.clone();
@@ -215,7 +248,7 @@ fn host_object<'js>(ctx: &Ctx<'js>, st: &Rc<RefCell<State>>) -> rquickjs::Result
         let Some(tool) = tool else { let _ = tx.send(Msg::ToolDone { call_id, result: Err(format!("unknown tool {name}")) }); return };
         // App tools run off the QuickJS thread; the loop is woken by the result message.
         std::thread::spawn(move || {
-            let args: Json = serde_json::from_str(&args).unwrap_or(Json::Null);
+            let args: Json = from_js(&args).unwrap_or(Json::Null);
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (tool.call)(args))).unwrap_or_else(|_| Err("tool panicked".into()));
             let _ = tx.send(Msg::ToolDone { call_id, result: r });
         });
@@ -232,10 +265,10 @@ fn call_js<'js>(ctx: &Ctx<'js>, obj: &str, method: &str, f: impl FnOnce(&Ctx<'js
     if let Err(e) = r { eprintln!("[host] {obj}.{method} threw: {e}") }
 }
 
-pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, hosts: crate::net::HostList) {
+pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, hosts: crate::net::HostList, saved: StatusRef) {
     let t_boot = Instant::now();
     let fail = |e: String| { let _ = ready.send(Err(e)); };
-    let store = match Store::open(&cfg.data_dir) { Ok(s) => s, Err(e) => return fail(format!("data dir: {e}")) };
+    let store = match Store::open(&cfg.data_dir, saved) { Ok(s) => s, Err(e) => return fail(format!("data dir: {e}")) };
     let cache_dir = cfg.data_dir.join("cache");
     let mut scripts = Pack::open(cache_dir.join("scripts.qbc"));
     let fnpack = Pack::open(cache_dir.join("modules.qbc"));
@@ -289,14 +322,18 @@ pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, h
             let Ok(next) = timers.get::<_, Function>("next") else { return -1.0 };
             next.call::<_, f64>(()).unwrap_or(-1.0)
         });
-        let msg = if wait == 0.0 {
-            rx.try_recv().ok()
-        } else if wait < 0.0 {
-            match rx.recv() { Ok(m) => Some(m), Err(_) => break }
-        } else {
-            // A timer far away (or NaN) would overflow Duration.
-            let wait = Duration::try_from_secs_f64(wait / 1e3).unwrap_or(Duration::from_secs(86_400 * 365));
-            match rx.recv_timeout(wait) { Ok(m) => Some(m), Err(RecvTimeoutError::Timeout) => None, Err(_) => break }
+        let due = {
+            let mut s = st.borrow_mut();
+            s.store.tick();
+            s.store.due()
+        };
+        // A timer far away (or NaN) would overflow Duration.
+        let timer = (wait >= 0.0 || wait.is_nan()).then(|| Duration::try_from_secs_f64(wait / 1e3).unwrap_or(Duration::from_secs(86_400 * 365)));
+        // Woken early for the store: `fire` below runs only the timers that are due.
+        let msg = match timer.into_iter().chain(due).min() {
+            Some(Duration::ZERO) => rx.try_recv().ok(),
+            Some(wait) => match rx.recv_timeout(wait) { Ok(m) => Some(m), Err(RecvTimeoutError::Timeout) => None, Err(_) => break },
+            None => match rx.recv() { Ok(m) => Some(m), Err(_) => break },
         };
         if let Some(m) = msg {
             // handle this message and anything else already queued, then come back for timers
@@ -314,6 +351,7 @@ pub fn run(cfg: Arc<Config>, tx: Sender<Msg>, rx: Receiver<Msg>, ready: Reply, h
         });
     }
     let mut s = st.borrow_mut();
+    s.store.settle();
     eprintln!("[host] engine stopped");
     for (_, r) in s.replies.drain() { let _ = r.send(Err("engine stopped".into())); }
     s.events.clear();
@@ -348,6 +386,7 @@ fn dispatch(ctx: &Ctx<'_>, st: &Rc<RefCell<State>>, msg: Msg, next_cid: &mut u64
             let (ok, text) = match result { Ok(t) => (true, t), Err(e) => (false, e) };
             call_js(ctx, "__api", "toolDone", |_, f| f.call::<_, ()>((call_id, ok, text)));
         }
+        Msg::Changed { part, reply } => { let _ = reply.send(Ok(Json::Bool(st.borrow().store.changed_elsewhere(&part)))); }
         Msg::Shutdown => {}
     }
 }

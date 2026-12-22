@@ -254,6 +254,8 @@
     async cancel(a) { await rpc('session/cancel', { request: { sessionId: a.sessionId } }); return null },
     history: (a) => history(a.sessionId),
     async fsWrite(a, bytes) { await vfsReq('write', { path: a.path, data: new Uint8Array(bytes) }); return null },
+    fsList: async (a) => (await vfsReq('list', { prefix: a.prefix })).map(f => f.path),
+    async fsRemove(a) { await vfsReq('remove', { path: a.path }); return null },
   }
 
   globalThis.__api = {

@@ -21,12 +21,19 @@ impl HeftApp {
     pub fn render_snap_state(&self, p: &Pal) -> Option<Stateful<Div>> {
         let taken = self.snap.shown?;
         let refreshing = self.snap.refresh.is_some();
-        let dot = if refreshing { p.accent } else { p.text3 };
+        let lost = self.snap.lost && !refreshing;
+        let dot = if refreshing { p.accent } else if lost { p.warn } else { p.text3 };
         let when = crate::i18n::datetime(taken as i64);
         let tip = format!(
             "{} {}",
             tf("snapshot-shown", &[("when", Arg::Str(&when))]),
-            if refreshing { t("snapshot-refreshing") } else { t("snapshot-rescan") }
+            if refreshing {
+                t("snapshot-refreshing")
+            } else if lost {
+                t("snapshot-lost-tip")
+            } else {
+                t("snapshot-rescan")
+            }
         );
         Some(
             h_flex()
@@ -40,6 +47,7 @@ impl HeftApp {
                 .child(div().size(px(7.)).rounded_full().bg(dot))
                 .child(div().text_color(p.text).child(tf("snapshot-age", &[("age", Arg::Str(&age(taken)))])))
                 .children(refreshing.then(|| div().text_color(p.text3).child(t("snapshot-updating"))))
+                .children(lost.then(|| div().text_color(p.warn).child(t("snapshot-lost"))))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
         )
     }

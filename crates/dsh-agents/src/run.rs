@@ -2,7 +2,7 @@
 //! its output lines mapped to `Out`s (`claude`, `codex`), the whole process tree killable (`proc`).
 
 use crate::backend::{Harness, Via};
-use crate::{App, claude, codex, proc, store};
+use crate::{App, claude, claude_auth, codex, proc, store};
 use dsh_qjs::Event;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -65,6 +65,9 @@ pub fn run(app: &'static App, h: &Harness, t: Turn, send: impl Fn(Out, u64) + Se
     if app.low_priority {
         proc::lower(&mut cmd);
     }
+    if h.via == Via::Claude {
+        claude_auth::apply(app, &mut cmd);
+    }
     // The bridge token: in the environment the agent passes to the app's proxy, never in arguments or files.
     cmd.args(&args).env(app.token_env, &t.token).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("{} could not start: {e}", h.via.label()))?;
@@ -90,17 +93,24 @@ pub fn run(app: &'static App, h: &Harness, t: Turn, send: impl Fn(Out, u64) + Se
             let ms = || t0.elapsed().as_millis() as u64;
             let mut ended = false;
             let mut out = Vec::new();
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                mapper.line(&v, &mut out);
-                for o in out.drain(..) {
-                    if ended {
-                        continue;
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                    mapper.line(&v, &mut out);
+                    for o in out.drain(..) {
+                        if ended {
+                            continue;
+                        }
+                        let end = matches!(o, Out::End(_));
+                        send(o, ms());
+                        ended = end;
                     }
-                    ended = matches!(o, Out::End(_));
-                    send(o, ms());
                 }
+            }));
+            if read.is_err() {
+                // Nobody reads the agent any more: end it, so the turn ends below.
+                tree2.kill();
             }
             let status = child.wait();
             tree2.done();

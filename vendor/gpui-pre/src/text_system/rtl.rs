@@ -76,6 +76,10 @@ impl LineLayout {
 /// glyph clusters. With `max_lines` the last row ends where it is full and the rest is not shown
 /// (its start, on the right, is what a reader sees first).
 pub(super) fn rtl_rows(layout: &LineLayout, text: &str, wrap_width: Pixels, max_lines: Option<usize>) -> SmallVec<[Range<usize>; 4]> {
+    // A line the platform could not shape has no widths to break by.
+    if layout.len != text.len() {
+        return std::iter::once(0..text.len()).collect();
+    }
     let width_at = cluster_widths(layout);
     let mut prefix = vec![0f32; text.len() + 1];
     for i in 0..text.len() {

@@ -63,7 +63,6 @@ mode-size = 크기
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = 할당 크기
 mode-files = 파일 수
-mode-percent = 비율
 
 # Tabs above the table.
 tab-tree = 트리
@@ -79,6 +78,9 @@ col-files = 파일
 col-folders = 폴더
 # Share of the parent folder, drawn as a bar.
 col-percent = 상위 비율
+col-percent-tip-size = 속한 폴더에서 차지하는 비율 (크기 기준)
+col-percent-tip-allocated = 속한 폴더에서 차지하는 비율 (디스크 사용량 기준)
+col-percent-tip-files = 속한 폴더에서 차지하는 비율 (파일 수 기준)
 col-modified = 수정한 날짜
 col-path = 경로
 col-extension = 확장명
@@ -86,10 +88,15 @@ col-extension = 확장명
 table-scanning = 스캔하는 중…
 table-unreadable = 이 폴더를 읽을 수 없습니다
 table-unreadable-hint = 관리자 권한으로 다시 시도하세요
+table-unreadable-hint-mac = 시스템 설정 › 개인정보 보호 및 보안에서 전체 디스크 접근 권한을 허용한 다음 다시 검사하세요
 table-no-match = 검색 결과가 없습니다
 table-empty = 비어 있는 폴더입니다
+table-missing = 이 폴더를 찾을 수 없습니다
+table-missing-hint = 폴더가 이동되거나 삭제되었거나, 드라이브가 연결되어 있지 않을 수 있습니다
+table-no-findings = 어시스턴트가 여기서 표시한 항목이 없습니다
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = 삭제하는 중…
+table-shared-file = 이 파일은 디스크의 여러 위치에 있지만 실제로는 한 번만 저장됩니다. 크기는 그중 한 곳에만 계산됩니다.
 panel-after-scan = 스캔이 끝나면 사용할 수 있습니다
 panel-empty = 표시할 내용이 없습니다
 
@@ -128,6 +135,7 @@ status-files = 파일
 status-folders = 폴더
 status-size = 크기
 status-allocated = 할당 크기
+status-system-volumes = macOS 자체가 시작 파일과 메모리용으로 { $size }을(를) 더 사용합니다. 로컬 스냅숏이 차지하는 공간도 포함되지 않았습니다.
 status-time = 시간
 # Scan speed.
 status-rate = 초당 { $n }개
@@ -135,6 +143,7 @@ elev-waiting = 관리자 승인을 기다리는 중…
 elev-queued = 스캔이 끝나면 보호된 폴더를 읽습니다
 elev-reading = 보호된 폴더를 읽는 중…
 elev-done = 보호된 폴더를 읽었습니다
+elev-partial = 아직 보호된 폴더가 있습니다
 elev-declined = 관리자 권한이 거부되었습니다
 # Folders the scan was not allowed to read.
 denied-count = 접근 불가 { $n }개
@@ -173,11 +182,31 @@ remove-trash-ok-mac = 휴지통으로 이동
 remove-delete-ok = 삭제
 remove-cannot-undo = 이 작업은 되돌릴 수 없습니다.
 remove-self-warning = 선택 항목에 Heft 자체가 포함되어 있습니다. 삭제하면 Heft가 작동하지 않습니다.
+remove-shared-note = 이 파일 중 일부는 다른 폴더에서도 사용하고 있어, 확보되는 공간이 크기보다 적을 수 있습니다.
+remove-last-copy-warning = Heft가 확인한 바로는 강조 표시된 항목의 사본이 하나도 남지 않습니다.
 remove-nothing = 삭제할 항목이 없습니다. 이 경로는 더 이상 스캔 결과에 없습니다
 remove-items = 항목 { $n }개
 # A notification; $error is the system's message, usually in English.
 op-failed = 실패했습니다: { $error }
 internal-error = 내부 오류: { $error }. Heft는 계속 작동합니다. 자세한 내용은 { $log }
+crash-closed = 오류로 인해 Heft가 종료되었습니다. 자세한 내용은 { $log }에 있습니다
+crash-no-start = Heft를 시작할 수 없습니다: { $error }. 자세한 내용은 { $log }에 있습니다
+crash-folder-left-out = { $folder }을(를) 표시하는 중 오류로 Heft가 종료되어, 그 폴더 없이 다시 시작했습니다. 자세한 내용은 { $log }에 있습니다
+mac-menu-about = Heft 정보
+mac-menu-hide = Heft 가리기
+mac-menu-hide-others = 다른 항목 가리기
+mac-menu-show-all = 모두 보기
+mac-menu-quit = Heft 종료
+mac-menu-edit = 편집
+mac-menu-undo = 실행 취소
+mac-menu-redo = 실행 복귀
+mac-menu-cut = 오려두기
+mac-menu-copy = 복사
+mac-menu-paste = 붙여넣기
+mac-menu-select-all = 전체 선택
+mac-menu-window = 윈도우
+mac-menu-minimize = 최소화
+mac-menu-close = 윈도우 닫기
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -199,6 +228,9 @@ version-tip = 빌드 { $build } · 정보 및 업데이트
 version-new-tip = 새 버전이 있습니다: { $version }
 # Small button in the title bar.
 version-restart = 새 버전 있음: 다시 시작
+version-restarting = 다시 시작하는 중…
+version-restart-waiting = 삭제가 끝나면 Heft가 다시 시작됩니다…
+version-restart-failed = 새 버전이 시작되지 않았습니다: { $error }. 이 창은 계속 사용할 수 있습니다. 다음에 Heft가 열리지 않으면 릴리스 페이지에서 다시 내려받으세요.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -214,10 +246,12 @@ upd-check-now = 지금 확인
 upd-up-to-date = Heft가 최신 버전입니다.
 # $error explains why, often in English (network messages).
 upd-check-failed = 업데이트를 확인하지 못했습니다: { $error }
+upd-check-failing = 마지막으로 업데이트 확인에 성공한 시각: { $ago }. 가장 최근 확인은 실패했습니다: { $error }
 upd-new-version = 새 버전이 있습니다: { $version }
 # $done and $total are sizes.
 upd-downloading = 다운로드하고 서명을 확인하는 중… { $done } / { $total }
 upd-installed = 버전 { $version } 설치 완료
+upd-replaced = 더 최신 버전이 이미 설치되어 있습니다
 upd-restart-hint = 다시 시작하면 새 버전이 실행됩니다. 열려 있던 폴더가 그대로 다시 열립니다.
 upd-restart = 다시 시작
 upd-failed = 업데이트를 설치하지 못했습니다
@@ -291,6 +325,7 @@ ai-can-free = 확보 가능
 ai-nothing-yet = 아직 표시된 항목이 없습니다. 어시스턴트는 이 스캔 결과를 살펴보고 지워도 되는 항목을 제안할 뿐, 직접 삭제하지는 않습니다.
 # Main button: the standard analysis.
 ai-analyze = 이 디스크 분석
+ai-analyze-via = { $via }을(를) 통해 작동합니다. 읽은 폴더와 파일 이름이 그곳으로 전송됩니다.
 # Under the big number of what can be freed.
 ai-safe-and-probably = 안전 및 대체로 안전
 ai-what-takes = 공간을 차지하는 항목
@@ -301,13 +336,19 @@ ai-trash-selected-mac = 휴지통으로 이동…
 ai-card-folders = 폴더 { $n }개
 ai-card-after = 삭제하면:
 ai-card-more = + 작은 항목 { $n }개
+ai-card-read-more = 더 보기
+ai-card-less = 접기
 ai-card-show = 보기
 ai-card-ask = 어시스턴트에게 질문
 ai-card-hide = 숨기기
+ai-group-hidden = 숨김
+ai-card-restore = 다시 표시
 # Status texts.
 ai-status-offline = 어시스턴트를 사용할 수 없습니다
 ai-status-starting = 어시스턴트를 시작하는 중
 ai-status-nokey = 어시스턴트 설정에서 DeepSeek API 키를 추가하세요
+ai-status-nokey-api = 어시스턴트 설정에서 { $provider } 키를 추가하세요
+ai-waiting = 어시스턴트가 준비되면 바로 시작합니다
 ai-status-failed = 응답에 실패했습니다
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -332,6 +373,7 @@ chat-opening = 대화를 여는 중…
 chat-intro-title = 무엇을 도와드릴까요?
 chat-intro-body = 어시스턴트는 이 스캔 결과(폴더 크기, 파일 형식, 수정 시기)를 볼 수 있습니다. 제안만 하며, 삭제는 항상 직접 실행하셔야 합니다.
 chat-queue-held = 대기 중, 전송되지 않음: 응답이 중지되었습니다
+chat-queue-unsent = 대기 중, 아직 전송되지 않음
 chat-queue-waiting = 대기 중: 응답이 끝나면 전송됩니다
 chat-send = 보내기
 # Small button: put the queued message into the running answer.
@@ -343,6 +385,10 @@ chat-stopped = 중지됨
 chat-compacting = 대화 메모리를 압축하는 중…
 chat-compacted = 대화 메모리를 압축했습니다
 chat-compact-failed = 대화 메모리를 압축하지 못했습니다
+chat-not-saved = 아직 저장되지 않았습니다 ({ $error }). Heft가 계속 시도합니다. 지금 닫으면 이 채팅이나 새 키가 사라질 수 있습니다.
+chat-open-failed = 이 채팅을 열 수 없습니다: { $error }
+chat-open-elsewhere = 이 채팅은 다른 Heft 창에서 열려 있습니다. 그쪽에서 이어 가세요.
+chat-changed-elsewhere = 이 채팅은 다른 Heft 창에서 이어졌습니다. 여기서 열려면 Heft를 다시 시작하세요.
 # Labels in the developer details of a tool call.
 chat-tool = 도구
 chat-request = 요청
@@ -360,6 +406,19 @@ err-other-body = 어시스턴트가 이 응답을 끝내지 못했습니다.
 err-retry = 다시 시도
 err-details = 개발자용 상세 정보
 err-hide-details = 상세 정보 숨기기
+err-provider-any = AI 제공업체
+err-nokey-title-api = 어시스턴트에 { $provider } 키가 필요합니다
+err-key-refused-title = { $provider }에서 키를 받아들이지 않았습니다
+err-key-refused-body = 어시스턴트 설정에 올바른 키를 붙여넣으세요.
+err-balance-title = { $provider }: 계정에 잔액이 없습니다
+err-balance-body = 제공업체 웹사이트에서 계정에 충전한 다음 다시 시도하세요.
+err-balance-action = 충전
+err-limit-title = { $who }이(가) 지금은 답할 수 없습니다
+err-limit-body = 사용 한도를 다 썼거나 서비스가 혼잡합니다. 잠시 기다린 후 다시 시도하세요.
+err-network-title-api = { $provider }에 연결할 수 없습니다
+err-signin-title = { $agent }에 다시 로그인해야 합니다
+err-signin-body = { $agent }을(를) 열어 로그인한 다음 다시 시도하세요.
+err-agent-title = { $agent }이(가) 답하지 못했습니다
 
 ## The assistant: list of chats and settings
 
@@ -383,6 +442,13 @@ settings-key-ok = 키가 정상적으로 작동합니다.
 settings-key-ok-balance = 키가 정상적으로 작동합니다. 잔액: { $balance }
 settings-key-rejected = DeepSeek에서 이 키를 받아들이지 않았습니다. 키를 삭제하고 올바른 키를 붙여넣으세요.
 settings-key-offline = DeepSeek에 연결하지 못해 키를 확인하지 못했습니다. 키는 저장되었습니다.
+settings-key-no-balance = 키는 유효하지만 계정에 잔액이 없습니다 ({ $balance }). 충전하지 않으면 질문이 실패합니다.
+settings-key-not-stored = 키를 저장할 수 없습니다: { $error }
+settings-key-unreadable = 이전에 저장한 키를 읽을 수 없습니다. 다시 붙여넣으세요.
+settings-key-change-lost = API 키의 마지막 변경 사항이 저장되지 않았고 ({ $error }) Heft를 닫으면 사라집니다. 어시스턴트 설정을 열어 키를 삭제한 다음 다시 입력하세요. macOS에서 키체인 접근을 요청하면 허용하세요.
+settings-key-none = 키 없이 사용할 수 있습니다
+settings-key-optional = 서버에 키가 필요 없으면 비워 두세요.
+settings-engine-failed = 어시스턴트의 이 부분을 시작할 수 없어 지금은 키를 사용할 수 없습니다. Heft를 다시 시작한 뒤 시도하세요. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = platform.deepseek.com에서 키 받기
 settings-model = 모델
@@ -476,8 +542,13 @@ detect-old-downloads-title = 다운로드 폴더의 오래된 설치 파일과 �
 detect-old-downloads-consequence = 다시 설치해야 하면 다시 다운로드하세요
 detect-big-old-title = 1년 넘게 열지 않은 큰 파일
 detect-big-old-consequence = 파일마다 다르니 하나씩 확인하세요
-detect-duplicates-title = 중복으로 보이는 큰 파일
-detect-duplicates-consequence = 여러 폴더에 같은 이름과 크기의 파일이 있습니다. 하나만 남기세요(내용은 비교하지 않음)
+detect-extra-copies-title = 불필요한 사본으로 보이는 큰 파일
+detect-extra-copies-consequence = 각각 하나는 남습니다. 이름과 크기만 비교했으므로 삭제하기 전에 파일을 열어 확인하세요
+detect-last-copies-consequence = 이 중 일부는 남게 될 사본을 Heft가 찾지 못했습니다. 이름과 크기만 비교했으므로 삭제하기 전에 다른 사본이 있는지 확인하세요
+detect-old-archives-title = 다운로드 폴더의 오래된 압축 파일
+detect-old-archives-consequence = 사진, 백업, 작업 파일의 유일한 사본일 수 있습니다. 먼저 내용을 확인하세요
+detect-win-update-title = 내려받은 Windows 업데이트
+detect-win-update-consequence = 아직 필요한 업데이트는 Windows가 다시 내려받습니다
 detect-recycle-title = 휴지통
 detect-recycle-title-mac = 휴지통
 detect-recycle-consequence = 삭제한 파일을 더 이상 복원할 수 없습니다
@@ -540,6 +611,8 @@ settings-agent-note = { $agent } 구독과 그 한도로 동작합니다. Heft�
 settings-provider = 제공자
 settings-provider-custom = OpenAI 호환
 settings-api-base = 주소(기본 URL), Enter로 저장
+settings-api-base-bad = 이 주소는 사용할 수 없습니다. https://로 시작하세요. http:// 주소는 이 컴퓨터와 로컬 네트워크에서만 작동합니다.
+settings-api-base-missing = 먼저 서버 주소를 입력하세요. 예: http://localhost:11434/v1
 settings-api-model = 모델, Enter로 저장
 settings-api-key = { $provider } 키
 settings-api-key-store-win = 이 Windows 사용자용으로 암호화되어 저장됩니다(DPAPI). 다시 표시되지 않으며 { $provider } 외에는 어디로도 전송되지 않습니다.
@@ -556,3 +629,51 @@ settings-models-refresh = 목록 새로 고침
 settings-models-refreshing = 목록을 새로 고치는 중…
 settings-models-more = 다른 모델: { $n }. 아래에서 검색 (Enter로 선택)
 settings-model-use = “{ $name }” 사용
+drive-reading = 읽는 중…
+drive-unavailable = 지금은 사용할 수 없음
+opening-folder = { $path } 여는 중…
+elev-failed = 관리자 권한으로 시작되지 않았습니다. 다시 시도하세요
+elev-restart = Heft를 다시 시작해 업데이트를 마친 다음 다시 시도하세요
+item-gone = 이 항목은 더 이상 디스크에 없습니다. 목록에서 제거했습니다
+remove-admin-title = 관리자 권한이 필요합니다
+remove-admin-trash = Windows에서는 관리자 권한 없이 Heft가 이 항목을 삭제할 수 없습니다. 관리자 권한으로 휴지통으로 이동할까요?
+remove-admin-delete = Windows에서는 관리자 권한 없이 Heft가 이 항목을 삭제할 수 없습니다. 관리자 권한으로 완전히 삭제할까요? 이 작업은 되돌릴 수 없습니다.
+remove-admin-ok = 관리자 권한으로 삭제
+remove-other-disk = 삭제하지 않음: 이 폴더는 다른 디스크나 시스템 폴더로 연결되어 있어 그 안의 모든 것이 삭제됩니다. Heft는 그 내용을 계산하지 않았습니다
+refused-bin-name = 이 항목이나 그것이 들어 있는 폴더의 이름 때문에 Windows가 휴지통에 넣을 수 없습니다. 삭제하려면 마우스 오른쪽 버튼으로 클릭한 다음 "완전히 삭제"를 선택하세요
+refused-shell-name = Windows에서 이 항목을 열 수 없습니다. 이름이나 그것이 들어 있는 폴더의 이름이 마침표나 공백으로 끝나거나 시스템 예약어입니다
+refused-unclear-name = 이름에 Windows가 처리할 수 없는 문자가 있거나 여기 있는 다른 항목과 구별할 수 없습니다. 아무것도 변경하지 않았습니다
+refused-mount = 이 폴더 안에 다른 디스크가 연결되어 있습니다: { $path }. 먼저 연결을 해제하세요. 그렇지 않으면 그 안의 모든 것이 삭제됩니다
+refused-mac-trash = { $error } macOS에서 Heft의 삭제를 허용하지 않으면 Finder에서 이 항목을 휴지통으로 옮기세요
+err-setup-title = 어시스턴트를 시작할 수 없습니다
+err-setup-settings = 설정 열기
+agent-missing = 이 컴퓨터에서 { $agent }을(를) 찾을 수 없습니다. 설치하고 로그인한 다음 다시 시도하거나, 설정에서 다른 옵션을 선택하세요.
+agent-signed-out = { $agent }에 로그인되어 있지 않습니다. { $agent }을(를) 한 번 열어 로그인한 다음 다시 시도하거나, 설정에서 다른 옵션을 선택하세요.
+snapshot-lost = 폴더를 사용할 수 없음
+snapshot-lost-tip = 폴더를 읽을 수 없습니다. 드라이브 연결이 끊겼을 수 있습니다. 연결한 다음 F5를 누르세요. 그때까지는 마지막 검사 결과가 표시됩니다.
+remove-size-folder = 디스크 사용량 { $size }, 파일 { $n }개
+remove-warn-system = 시스템과 프로그램이 이 폴더를 필요로 합니다. 삭제하면 제대로 작동하지 않을 수 있습니다.
+remove-warn-system-file = 이 파일은 시스템이 직접 관리합니다. 수동으로 삭제하지 마세요.
+remove-warn-git = 프로젝트의 기록이 들어 있습니다. 다른 곳에 업로드하지 않은 작업은 사라집니다.
+remove-warn-browser = 브라우저의 북마크, 비밀번호, 방문 기록, 로그인 정보가 여기에 저장되어 있습니다.
+remove-warn-installer = 설치된 프로그램을 복구, 업데이트 또는 제거하는 데 필요합니다.
+remove-warn-keep = Heft는 이 폴더를 그대로 두기를 권합니다. 아직 필요로 하는 것이 있습니다.
+remove-binned = { $size }을(를) 휴지통으로 이동했습니다. 휴지통을 비우면 공간이 확보됩니다.
+remove-binned-mac = { $size }을(를) 휴지통으로 이동했습니다. 휴지통을 비우면 공간이 확보됩니다.
+remove-bin-open = 휴지통 열기
+remove-bin-open-mac = 휴지통 열기
+remove-bin-refuse = 이미 휴지통에 있습니다. 공간을 확보하려면 휴지통을 비우세요.
+remove-bin-refuse-mac = 이미 휴지통에 있습니다. 공간을 확보하려면 휴지통을 비우세요.
+ai-bin-hint = 휴지통을 비우면 이 공간이 확보됩니다.
+ai-bin-hint-mac = 휴지통을 비우면 이 공간이 확보됩니다.
+remove-failed = 삭제하지 못함: { $total }개 중 { $n }개
+remove-partial = 일부 파일은 이미 삭제되었을 수 있습니다 ({ $error }). 다시 검사해 남은 항목을 확인하세요.
+remove-at-least = 최소 { $size }
+remove-uncounted-warning = Heft가 이 안의 모든 항목을 집계하지 못했습니다. 표시된 것보다 더 많이 삭제됩니다.
+refused-protected = 드라이브 전체이거나 Windows, 설치된 프로그램 또는 사용자 프로필이 들어 있는 폴더입니다. Heft는 이런 항목을 관리자 권한으로 삭제하지 않습니다. 변경된 것은 없습니다
+remove-admin-needed = 삭제하려면 관리자 권한이 필요한 항목: { $n }개
+remove-admin-continue = 계속…
+remove-failed-internal = 내부 오류
+ai-removing = { $total }개 중 { $n }개 삭제하는 중…
+close-removing = 아직 항목 { $n }개를 삭제하는 중입니다. 끝나면 Heft가 종료됩니다. 지금 바로 닫으려면 한 번 더 닫으세요.
+restart-removing = 아직 항목 { $n }개를 삭제하는 중입니다. 끝나면 Heft가 다시 시작됩니다.

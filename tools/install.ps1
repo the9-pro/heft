@@ -16,10 +16,25 @@ if (-not $From) {
 $From = (Resolve-Path $From).Path
 New-Item -ItemType Directory -Force $Dest | Out-Null
 $exe = Join-Path $Dest "heft.exe"
-# Copies set aside by earlier updates; the ones still running stay until the next time.
-Get-ChildItem $Dest -Filter "heft.*.old" | ForEach-Object { try { Remove-Item $_.FullName -Force -ErrorAction Stop } catch {} }
-if (Test-Path $exe) { Rename-Item $exe ("heft.{0}.old" -f (Get-Date -Format "yyyyMMddHHmmss")) }
-Copy-Item $From $exe
+# First next to the target (a full disk stops here, the old copy untouched), then two renames.
+# Heft knows these names and removes leftovers.
+$stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$new = Join-Path $Dest "heft.$stamp.download"
+$old = Join-Path $Dest "heft.$stamp.old"
+try {
+    Copy-Item $From $new
+    if (Test-Path $exe) { Move-Item $exe $old }
+    for ($try = 1; ; $try++) {
+        try { Move-Item $new $exe; break }
+        catch { if ($try -ge 5) { throw }; Start-Sleep -Seconds 1 } # an antivirus may be reading the new file
+    }
+} catch {
+    if ((Test-Path $old) -and -not (Test-Path $exe)) { Move-Item $old $exe }
+    Remove-Item $new -Force -ErrorAction SilentlyContinue
+    throw
+}
+# Copies set aside by this and earlier updates; the ones still running stay until the next time.
+Get-ChildItem $Dest -Filter "heft.*.old" | Remove-Item -Force -ErrorAction SilentlyContinue
 # Local settings (heft.env, read by the web search tool): tools\local.env if present (untracked),
 # else HEFT_RUSTXNG from the environment; nothing to write keeps an existing heft.env.
 $envFile = Join-Path $Dest "heft.env"

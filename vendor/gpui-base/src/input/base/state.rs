@@ -2927,7 +2927,11 @@ impl<M: InputModeKind> InputBaseState<M> {
             .as_ref()
             .map(|layout| layout.line_height)
             .unwrap_or(window.line_height());
-        let delta = event.delta.pixel_delta(line_height);
+        let mut delta = event.delta.pixel_delta(line_height);
+        // heft: wheel
+        delta.y = event
+            .delta
+            .page_limited(delta.y, self.input_bounds.size.height);
 
         let old_offset = self.scroll_handle.offset();
         let precise = matches!(event.delta, gpui::ScrollDelta::Pixels(_));

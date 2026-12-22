@@ -63,7 +63,6 @@ mode-size = Ukuran
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = Di disk
 mode-files = File
-mode-percent = Persen
 
 # Tabs above the table.
 tab-tree = Pohon
@@ -79,6 +78,9 @@ col-files = File
 col-folders = Folder
 # Share of the parent folder, drawn as a bar.
 col-percent = % induk
+col-percent-tip-size = Bagian dari folder induknya, menurut ukuran
+col-percent-tip-allocated = Bagian dari folder induknya, menurut ruang di disk
+col-percent-tip-files = Bagian dari folder induknya, menurut jumlah file
 col-modified = Diubah
 col-path = Jalur
 col-extension = Ekstensi
@@ -86,10 +88,15 @@ col-extension = Ekstensi
 table-scanning = Memindai…
 table-unreadable = Folder ini tidak dapat dibaca
 table-unreadable-hint = Coba lagi sebagai administrator
+table-unreadable-hint-mac = Izinkan Akses Disk Penuh di Pengaturan Sistem › Privasi & Keamanan, lalu pindai lagi
 table-no-match = Tidak ada yang cocok dengan pencarian
 table-empty = Folder ini kosong
+table-missing = Folder ini tidak ditemukan
+table-missing-hint = Mungkin sudah dipindahkan atau dihapus, atau drive-nya tidak terhubung
+table-no-findings = Asisten tidak menandai apa pun di sini
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = menghapus…
+table-shared-file = File ini berada di beberapa tempat di disk tetapi hanya disimpan sekali. Ukurannya hanya dihitung di salah satu tempat.
 panel-after-scan = Tersedia setelah pemindaian selesai
 panel-empty = Tidak ada yang ditampilkan di sini
 
@@ -128,6 +135,7 @@ status-files = File
 status-folders = Folder
 status-size = Ukuran
 status-allocated = Di disk
+status-system-volumes = macOS sendiri memakai { $size } lagi untuk file startup dan memori. Ruang yang dipakai snapshot lokal juga tidak dihitung.
 status-time = Waktu
 # Scan speed.
 status-rate = { $n } file/dtk
@@ -135,6 +143,7 @@ elev-waiting = Menunggu persetujuan administrator…
 elev-queued = Folder terlindungi akan dibaca setelah pemindaian selesai
 elev-reading = Membaca folder terlindungi…
 elev-done = Folder terlindungi sudah dibaca
+elev-partial = Beberapa folder masih terlindungi
 elev-declined = Akses administrator ditolak
 # Folders the scan was not allowed to read.
 denied-count = { $n } tanpa akses
@@ -173,11 +182,31 @@ remove-trash-ok-mac = Pindahkan ke Sampah
 remove-delete-ok = Hapus
 remove-cannot-undo = Tindakan ini tidak dapat dibatalkan.
 remove-self-warning = Ini berisi Heft sendiri. Heft akan berhenti berfungsi setelah dihapus.
+remove-shared-note = Sebagian file ini juga dipakai dari folder lain, jadi ruang yang dibebaskan bisa lebih kecil daripada ukurannya.
+remove-last-copy-warning = Sejauh yang Heft lihat, tidak akan ada salinan dari item yang disorot yang tersisa.
 remove-nothing = Tidak ada yang dihapus: jalur ini sudah tidak ada dalam hasil pemindaian
 remove-items = { $n } item
 # A notification; $error is the system's message, usually in English.
 op-failed = Gagal: { $error }
 internal-error = Kesalahan internal: { $error }. Heft tetap berjalan; detail ada di { $log }
+crash-closed = Heft harus ditutup karena terjadi kesalahan. Detailnya ada di { $log }
+crash-no-start = Heft tidak dapat dimulai: { $error }. Detailnya ada di { $log }
+crash-folder-left-out = Heft ditutup karena kesalahan saat menampilkan { $folder }, jadi dimulai tanpa folder itu. Detailnya ada di { $log }
+mac-menu-about = Tentang Heft
+mac-menu-hide = Sembunyikan Heft
+mac-menu-hide-others = Sembunyikan yang Lain
+mac-menu-show-all = Tampilkan Semua
+mac-menu-quit = Keluar dari Heft
+mac-menu-edit = Edit
+mac-menu-undo = Batalkan
+mac-menu-redo = Ulangi
+mac-menu-cut = Potong
+mac-menu-copy = Salin
+mac-menu-paste = Tempel
+mac-menu-select-all = Pilih Semua
+mac-menu-window = Jendela
+mac-menu-minimize = Minimalkan
+mac-menu-close = Tutup Jendela
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -199,6 +228,9 @@ version-tip = Build { $build } · Tentang dan pembaruan
 version-new-tip = Versi baru tersedia: { $version }
 # Small button in the title bar.
 version-restart = Versi baru tersedia: mulai ulang
+version-restarting = Memulai ulang…
+version-restart-waiting = Heft dimulai ulang setelah penghapusan selesai…
+version-restart-failed = Versi baru tidak dapat dimulai: { $error }. Jendela ini tetap berfungsi. Jika Heft tidak terbuka lain kali, unduh lagi dari halaman rilis.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -214,10 +246,12 @@ upd-check-now = Periksa sekarang
 upd-up-to-date = Heft sudah versi terbaru.
 # $error explains why, often in English (network messages).
 upd-check-failed = Tidak dapat memeriksa pembaruan: { $error }
+upd-check-failing = Pemeriksaan pembaruan terakhir yang berhasil: { $ago }. Yang terbaru gagal: { $error }
 upd-new-version = Versi baru tersedia: { $version }
 # $done and $total are sizes.
 upd-downloading = Mengunduh dan memeriksa tanda tangan… { $done } / { $total }
 upd-installed = Versi { $version } terpasang
+upd-replaced = Versi yang lebih baru sudah terpasang
 upd-restart-hint = Mulai ulang Heft untuk menjalankannya. Folder yang sama akan terbuka lagi.
 upd-restart = Mulai ulang
 upd-failed = Pembaruan gagal dipasang
@@ -291,6 +325,7 @@ ai-can-free = Dapat dibebaskan
 ai-nothing-yet = Belum ada yang ditandai. Asisten mempelajari hasil pemindaian ini dan menyarankan apa yang aman dihapus; asisten tidak pernah menghapus apa pun sendiri.
 # Main button: the standard analysis.
 ai-analyze = Analisis disk ini
+ai-analyze-via = Bekerja melalui { $via }. Nama folder dan file yang dibacanya dikirim ke sana.
 # Under the big number of what can be freed.
 ai-safe-and-probably = aman dan cukup aman
 ai-what-takes = Yang memakan ruang
@@ -301,13 +336,19 @@ ai-trash-selected-mac = Pindahkan ke Sampah…
 ai-card-folders = { $n } folder
 ai-card-after = setelah dihapus:
 ai-card-more = + { $n } lainnya yang lebih kecil
+ai-card-read-more = Selengkapnya
+ai-card-less = Ringkas
 ai-card-show = Tampilkan
 ai-card-ask = Tanya asisten
 ai-card-hide = Sembunyikan
+ai-group-hidden = Disembunyikan
+ai-card-restore = Tampilkan lagi
 # Status texts.
 ai-status-offline = asisten tidak tersedia
 ai-status-starting = asisten sedang dimulai
 ai-status-nokey = tambahkan kunci API DeepSeek di pengaturan asisten
+ai-status-nokey-api = tambahkan kunci { $provider } di pengaturan asisten
+ai-waiting = Dimulai segera setelah asisten siap
 ai-status-failed = gagal menjawab
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -332,6 +373,7 @@ chat-opening = Membuka obrolan…
 chat-intro-title = Ada yang bisa dibantu?
 chat-intro-body = Asisten melihat hasil pemindaian ini: ukuran folder, jenis file, dan usianya. Asisten hanya memberi rekomendasi; penghapusan selalu lewat klik Anda.
 chat-queue-held = Dalam antrean, belum terkirim: jawaban dihentikan
+chat-queue-unsent = Dalam antrean, belum terkirim
 chat-queue-waiting = Dalam antrean: terkirim setelah jawaban selesai
 chat-send = Kirim
 # Small button: put the queued message into the running answer.
@@ -343,6 +385,10 @@ chat-stopped = Dihentikan
 chat-compacting = Meringkas memori obrolan…
 chat-compacted = Memori obrolan diringkas
 chat-compact-failed = Tidak dapat meringkas memori obrolan
+chat-not-saved = Belum tersimpan ({ $error }). Heft terus mencoba. Jika Anda menutupnya sekarang, obrolan ini atau kunci baru bisa hilang.
+chat-open-failed = Obrolan ini tidak dapat dibuka: { $error }
+chat-open-elsewhere = Obrolan ini terbuka di jendela Heft lain. Lanjutkan di sana.
+chat-changed-elsewhere = Obrolan ini dilanjutkan di jendela Heft lain. Mulai ulang Heft untuk membukanya di sini.
 # Labels in the developer details of a tool call.
 chat-tool = Alat
 chat-request = Permintaan
@@ -360,6 +406,19 @@ err-other-body = Asisten tidak dapat menyelesaikan jawaban ini.
 err-retry = Coba lagi
 err-details = Detail untuk pengembang
 err-hide-details = Sembunyikan detail
+err-provider-any = penyedia AI
+err-nokey-title-api = Asisten memerlukan kunci { $provider }
+err-key-refused-title = { $provider } tidak menerima kunci
+err-key-refused-body = Tempel kunci yang benar di pengaturan asisten.
+err-balance-title = { $provider }: saldo akun habis
+err-balance-body = Isi saldo akun di situs web penyedia, lalu coba lagi.
+err-balance-action = Isi saldo
+err-limit-title = { $who } tidak dapat menjawab sekarang
+err-limit-body = Batas pemakaian habis atau layanan sedang sibuk. Tunggu sebentar lalu coba lagi.
+err-network-title-api = Tidak ada koneksi ke { $provider }
+err-signin-title = { $agent } meminta Anda masuk lagi
+err-signin-body = Buka { $agent }, masuk, lalu coba lagi.
+err-agent-title = { $agent } tidak dapat menjawab
 
 ## The assistant: list of chats and settings
 
@@ -383,6 +442,13 @@ settings-key-ok = Kunci berfungsi.
 settings-key-ok-balance = Kunci berfungsi. Saldo: { $balance }
 settings-key-rejected = DeepSeek tidak menerima kunci ini. Hapus lalu tempel kunci yang benar.
 settings-key-offline = Tidak dapat menghubungi DeepSeek untuk memeriksa kunci; kunci sudah disimpan.
+settings-key-no-balance = Kunci berfungsi, tetapi saldo akun habis ({ $balance }). Isi saldo, atau pertanyaan akan gagal.
+settings-key-not-stored = Kunci tidak dapat disimpan: { $error }
+settings-key-unreadable = Kunci yang disimpan sebelumnya tidak dapat dibaca. Tempel lagi.
+settings-key-change-lost = Perubahan terakhir pada kunci API Anda tidak tersimpan ({ $error }) dan akan hilang saat Heft ditutup. Buka pengaturan asisten, hapus kunci, lalu masukkan lagi. Jika macOS meminta akses ke Keychain, izinkan.
+settings-key-none = Berfungsi tanpa kunci
+settings-key-optional = Kosongkan jika server tidak memerlukan kunci.
+settings-engine-failed = Bagian asisten ini tidak dapat dimulai, jadi kunci belum dapat dipakai. Mulai ulang Heft untuk mencoba lagi. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Dapatkan kunci di platform.deepseek.com
 settings-model = Model
@@ -476,8 +542,13 @@ detect-old-downloads-title = Installer dan citra disk lama di Downloads
 detect-old-downloads-consequence = unduh lagi jika perlu memasang ulang
 detect-big-old-title = File besar yang tidak dibuka selama lebih dari setahun
 detect-big-old-consequence = tergantung filenya: periksa satu per satu
-detect-duplicates-title = File besar yang tampak ganda
-detect-duplicates-consequence = nama dan ukuran sama di folder berbeda; simpan satu salinan (isinya tidak dibandingkan)
+detect-extra-copies-title = File besar yang tampak seperti salinan tambahan
+detect-extra-copies-consequence = satu salinan dari masing-masing tetap ada; hanya nama dan ukuran yang dibandingkan, jadi buka file sebelum Anda menghapusnya
+detect-last-copies-consequence = untuk beberapa di antaranya Heft tidak menemukan salinan yang akan tersisa; hanya nama dan ukuran yang dibandingkan, jadi pastikan Anda punya salinan lain sebelum menghapusnya
+detect-old-archives-title = Arsip lama di Downloads
+detect-old-archives-consequence = mungkin satu-satunya salinan foto, cadangan, atau pekerjaan: lihat isinya dulu
+detect-win-update-title = Pembaruan Windows yang sudah diunduh
+detect-win-update-consequence = Windows mengunduh lagi pembaruan yang masih diperlukannya
 detect-recycle-title = Recycle Bin
 detect-recycle-title-mac = Sampah
 detect-recycle-consequence = file yang dihapus tidak dapat dipulihkan lagi
@@ -540,6 +611,8 @@ settings-agent-note = Berjalan dengan langganan { $agent } Anda dan batasnya. He
 settings-provider = Penyedia
 settings-provider-custom = Kompatibel dengan OpenAI
 settings-api-base = Alamat (base URL), Enter untuk menyimpan
+settings-api-base-bad = Alamat ini tidak dapat dipakai. Mulai dengan https://. Alamat http:// hanya berfungsi untuk komputer ini dan jaringan lokal Anda.
+settings-api-base-missing = Ketik alamat server terlebih dahulu, misalnya http://localhost:11434/v1.
 settings-api-model = Model, Enter untuk menyimpan
 settings-api-key = Kunci { $provider }
 settings-api-key-store-win = Disimpan terenkripsi untuk pengguna Windows ini (DPAPI); tidak pernah ditampilkan lagi atau dikirim ke mana pun selain { $provider }.
@@ -556,3 +629,51 @@ settings-models-refresh = Muat ulang daftar
 settings-models-refreshing = memperbarui daftar…
 settings-models-more = Model lain: { $n }. Cari di bawah (Enter untuk memilih)
 settings-model-use = Gunakan “{ $name }”
+drive-reading = Membaca…
+drive-unavailable = Tidak tersedia saat ini
+opening-folder = Membuka { $path }…
+elev-failed = Akses administrator tidak dapat dimulai. Coba lagi
+elev-restart = Mulai ulang Heft untuk menyelesaikan pembaruan, lalu coba lagi
+item-gone = Item ini sudah tidak ada di disk. Item ini dihapus dari daftar
+remove-admin-title = Perlu hak administrator
+remove-admin-trash = Windows tidak mengizinkan Heft menghapus ini tanpa hak administrator. Pindahkan ke Recycle Bin sebagai administrator?
+remove-admin-delete = Windows tidak mengizinkan Heft menghapus ini tanpa hak administrator. Hapus permanen sebagai administrator? Tindakan ini tidak dapat dibatalkan.
+remove-admin-ok = Hapus sebagai administrator
+remove-other-disk = Tidak dihapus: folder ini mengarah ke disk lain atau folder sistem, dan semua isinya akan terhapus. Heft tidak menghitung isinya
+refused-bin-name = Windows tidak dapat memasukkan ini ke Recycle Bin karena namanya atau nama folder tempatnya berada. Untuk menghapusnya, klik kanan lalu pilih “Delete permanently”
+refused-shell-name = Windows tidak dapat membuka ini: namanya, atau nama folder tempatnya berada, diakhiri titik atau spasi atau dicadangkan oleh sistem
+refused-unclear-name = nama berisi karakter yang tidak dapat ditangani Windows, atau tidak dapat dibedakan dari item lain di sini. Tidak ada yang diubah
+refused-mount = disk lain terhubung di dalam folder ini: { $path }. Lepaskan dulu, jika tidak semua isinya akan terhapus
+refused-mac-trash = { $error } Jika macOS tidak mengizinkan Heft menghapus item ini, pindahkan ke Sampah di Finder
+err-setup-title = Asisten tidak dapat dimulai
+err-setup-settings = Buka pengaturan
+agent-missing = { $agent } tidak ditemukan di komputer ini. Pasang dan masuk, lalu coba lagi, atau pilih opsi lain di pengaturan.
+agent-signed-out = { $agent } belum masuk. Buka { $agent } sekali dan masuk, lalu coba lagi, atau pilih opsi lain di pengaturan.
+snapshot-lost = folder tidak tersedia
+snapshot-lost-tip = Folder tidak dapat dibaca: drive-nya mungkin terputus. Hubungkan lalu tekan F5; sampai saat itu hasil pemindaian terakhir ditampilkan.
+remove-size-folder = { $size } di disk, { $n } file
+remove-warn-system = Sistem dan program Anda memerlukan folder ini. Tanpanya, keduanya mungkin berhenti berfungsi.
+remove-warn-system-file = Sistem mengelola file ini sendiri. Jangan hapus secara manual.
+remove-warn-git = Ini menyimpan riwayat sebuah proyek. Pekerjaan yang belum diunggah ke tempat lain akan hilang.
+remove-warn-browser = Bookmark, kata sandi, riwayat, dan data login browser disimpan di sini.
+remove-warn-installer = Program yang terpasang memerlukan ini untuk diperbaiki, diperbarui, atau dicopot.
+remove-warn-keep = Heft menyarankan agar folder ini dipertahankan: masih ada yang memerlukannya.
+remove-binned = { $size } dipindahkan ke Recycle Bin. Ruangnya baru bebas setelah Recycle Bin dikosongkan.
+remove-binned-mac = { $size } dipindahkan ke Sampah. Ruangnya baru bebas setelah Sampah dikosongkan.
+remove-bin-open = Buka Recycle Bin
+remove-bin-open-mac = Buka Sampah
+remove-bin-refuse = Ini sudah ada di Recycle Bin. Kosongkan Recycle Bin untuk membebaskan ruang.
+remove-bin-refuse-mac = Ini sudah ada di Sampah. Kosongkan Sampah untuk membebaskan ruang.
+ai-bin-hint = Kosongkan Recycle Bin untuk membebaskan ruang ini.
+ai-bin-hint-mac = Kosongkan Sampah untuk membebaskan ruang ini.
+remove-failed = Tidak dihapus: { $n } dari { $total }
+remove-partial = sebagian filenya mungkin sudah terhapus ({ $error }). Pindai ulang untuk melihat sisanya.
+remove-at-least = setidaknya { $size }
+remove-uncounted-warning = Heft belum menghitung semua isinya: yang akan dihapus lebih banyak daripada yang ditampilkan.
+refused-protected = ini satu disk utuh, atau berisi Windows, program yang terpasang, atau profil pengguna. Heft tidak menghapusnya sebagai administrator. Tidak ada yang diubah
+remove-admin-needed = Item yang memerlukan hak administrator untuk dihapus: { $n }
+remove-admin-continue = Lanjutkan…
+remove-failed-internal = kesalahan internal
+ai-removing = Menghapus { $n } dari { $total }…
+close-removing = Masih menghapus { $n } item. Heft akan ditutup setelah selesai. Tutup lagi untuk menutup sekarang.
+restart-removing = Masih menghapus { $n } item. Heft akan dimulai ulang setelah selesai.

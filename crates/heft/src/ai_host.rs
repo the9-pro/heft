@@ -4,7 +4,7 @@
 
 use crate::state::Mode;
 use heft_core::fmt::Unit;
-use heft_core::{NodeId, NodeKind, Tree};
+use heft_core::{NodeId, NodeKind, Tree, same_name};
 use parking_lot::{Mutex, RwLock};
 use std::path::{Component, Path};
 use std::sync::Arc;
@@ -14,15 +14,11 @@ pub struct HeftHost {
     pub tree: Mutex<Option<Arc<RwLock<Tree>>>>,
 }
 
-fn same_name(a: &str, b: &str) -> bool {
-    if cfg!(windows) { a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase() } else { a == b }
-}
-
 fn comp_text(c: Component) -> String {
     c.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']).to_string()
 }
 
-/// The node at `path`, walking down from the root by name (case-insensitive on Windows).
+/// The node at `path`, walking down from the root by name (see `heft_core::child_named`).
 pub fn find_path(t: &Tree, path: &Path) -> Option<NodeId> {
     let real = |c: &Component| !matches!(c, Component::RootDir | Component::CurDir);
     let root: Vec<String> = t.root_path().components().filter(real).map(comp_text).collect();
@@ -34,7 +30,7 @@ pub fn find_path(t: &Tree, path: &Path) -> Option<NodeId> {
     }
     let mut cur = t.root();
     for name in comps {
-        cur = t.children_iter(cur).find(|&c| !t.is_removed(c) && same_name(t.get(c).name, &name))?;
+        cur = heft_core::child_named(t, cur, &name)?;
     }
     Some(cur)
 }

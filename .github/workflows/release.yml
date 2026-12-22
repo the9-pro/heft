@@ -1,7 +1,7 @@
 name: Release
 
-# Push an annotated tag like v0.2.0 (its message becomes the release notes; without
-# one, the matching "## 0.2.0" section of CHANGELOG.md, else GitHub's generated notes).
+# Push a tag like v0.2.0. The release notes are the matching "## 0.2.0" section of
+# CHANGELOG.md; without one, the message of an annotated tag, else GitHub's generated notes.
 # The tag must match the version in Cargo.toml. A tag with a hyphen (v0.3.0-beta.1)
 # makes a prerelease, which releases/latest and the updater skip.
 #
@@ -56,25 +56,24 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           version="${tag#v}"
-          git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
-          : > notes.md
-          if [ "$(git cat-file -t "$tag")" = "tag" ]; then
-            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > notes.md
-          fi
-          if [ ! -s notes.md ] || [ "$(tr -d '[:space:]' < notes.md)" = "" ]; then
-            if [ -f CHANGELOG.md ]; then
-              awk -v v="$version" '
-                /^## / { if (on) exit; h=$0; sub(/^## +\[?v?/, "", h); split(h, w, /[] ]/); if (w[1] == v) { on=1; next } }
-                on { print }
-              ' CHANGELOG.md > notes.md
+          awk -v v="$version" '
+            /^## / { if (on) exit; h=$0; sub(/^## +\[?v?/, "", h); split(h, w, /[] ]/); if (w[1] == v) { on=1; next } }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ "$(tr -d '[:space:]' < notes.md)" = "" ]; then
+            git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
+            if [ "$(git cat-file -t "$tag")" = "tag" ]; then
+              git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$tag" > notes.md
             fi
           fi
           echo "--- notes ---"; cat notes.md
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.99.1
       - name: Third-party licenses
         run: |
           curl -fsSL -o about.tgz https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
-          echo "$(curl -fsSL https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz.sha256 | cut -d' ' -f1)  about.tgz" | sha256sum -c -
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  about.tgz" | sha256sum -c -
           tar -xzf about.tgz --strip-components=1 -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/cargo-about" generate --locked -c tools/about.toml tools/about.hbs -o THIRD_PARTY_LICENSES.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,15 +90,26 @@ jobs:
       contents: read
       actions: read
     env:
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # Only whether it is set: the token itself goes to the signing step alone.
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.99.1
       - name: Keep build paths out of the binaries
         shell: bash
         run: sh tools/ci-path-flags.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --release --locked
+      - name: The exe needs no Visual C++ runtime
+        shell: bash
+        run: |
+          # The names in the import table are plain text; a clean Windows has none of these files.
+          if grep -aoiE '(vcruntime|msvcp|concrt)[0-9]+[_0-9a-z]*\.dll' target/release/heft.exe; then
+            echo "::error::heft.exe loads the Visual C++ runtime: crt-static is off"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: prepare
@@ -110,7 +120,7 @@ jobs:
           name: windows-unsigned
           path: target/release/heft.exe
       - name: Sign with SignPath
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.HAS_SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -158,11 +168,12 @@ jobs:
           - { arch: arm64, target: aarch64-apple-darwin, optional: false }
           - { arch: x64, target: x86_64-apple-darwin, optional: true }
     env:
-      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      HAS_APPLE: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: 1.99.1
           targets: ${{ matrix.target }}
       - name: Keep build paths out of the binaries
         shell: bash
@@ -184,8 +195,9 @@ jobs:
           codesign --force --deep --sign - build/Heft.app
           codesign --verify --deep --strict --verbose=2 build/Heft.app
       - name: Developer ID signature
-        if: env.APPLE_CERTIFICATE_P12 != ''
+        if: env.HAS_APPLE == 'true'
         env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -202,7 +214,7 @@ jobs:
           codesign --force --options runtime --timestamp --sign "$IDENTITY" build/Heft.app
           codesign --verify --strict --verbose=2 build/Heft.app
       - name: Notarize app
-        if: env.APPLE_CERTIFICATE_P12 != ''
+        if: env.HAS_APPLE == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -224,7 +236,7 @@ jobs:
           cp -R build/Heft.app dmg/
           ln -s /Applications dmg/Applications
           hdiutil create -volname Heft -srcfolder dmg -format UDZO -ov "dist/$name.dmg"
-          if [ -n "$APPLE_CERTIFICATE_P12" ]; then
+          if [ "$HAS_APPLE" = true ]; then
             codesign --force --timestamp --sign "$IDENTITY" "dist/$name.dmg"
             xcrun notarytool submit "dist/$name.dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
             xcrun stapler staple "dist/$name.dmg"

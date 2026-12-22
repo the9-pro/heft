@@ -67,7 +67,6 @@ mode-size = Розмір
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = На диску
 mode-files = Файли
-mode-percent = Частка
 
 # Tabs above the table.
 tab-tree = Дерево
@@ -83,6 +82,9 @@ col-files = Файли
 col-folders = Папки
 # Share of the parent folder, drawn as a bar.
 col-percent = % від папки
+col-percent-tip-size = Частка в папці, де лежить, за розміром
+col-percent-tip-allocated = Частка в папці, де лежить, за місцем на диску
+col-percent-tip-files = Частка в папці, де лежить, за кількістю файлів
 col-modified = Змінено
 col-path = Шлях
 col-extension = Розширення
@@ -90,10 +92,15 @@ col-extension = Розширення
 table-scanning = Сканування…
 table-unreadable = Не вдалося прочитати цю папку
 table-unreadable-hint = Спробуйте ще раз від імені адміністратора
+table-unreadable-hint-mac = Дозвольте «Повний доступ до диска» в Системних параметрах › Конфіденційність і безпека, потім скануйте знову
 table-no-match = Нічого не знайдено
 table-empty = Ця папка порожня
+table-missing = Папку не знайдено
+table-missing-hint = Можливо, її перемістили або видалили, або її диск не підключено
+table-no-findings = Помічник тут нічого не позначив
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = видалення…
+table-shared-file = Цей файл видно в кількох місцях диска, але зберігається він один раз. Його розмір пораховано лише в одному з них.
 panel-after-scan = Буде доступно після сканування
 panel-empty = Тут поки нічого немає
 
@@ -136,6 +143,7 @@ status-files = Файли
 status-folders = Папки
 status-size = Розмір
 status-allocated = На диску
+status-system-volumes = Ще { $size } займає сама macOS: файли запуску та пам’ять. Місце, зайняте локальними знімками, теж не враховано.
 status-time = Час
 # Scan speed.
 status-rate = { $n } файлів/с
@@ -143,6 +151,7 @@ elev-waiting = Очікування підтвердження прав адмі
 elev-queued = Захищені папки буде прочитано після сканування
 elev-reading = Читання захищених папок…
 elev-done = Захищені папки прочитано
+elev-partial = Частина папок і далі захищена
 elev-declined = Права адміністратора не надано
 # Folders the scan was not allowed to read.
 denied-count = { $n } без доступу
@@ -181,6 +190,8 @@ remove-trash-ok-mac = Перемістити до смітника
 remove-delete-ok = Видалити
 remove-cannot-undo = Цю дію не можна скасувати.
 remove-self-warning = Тут розташовано сам Heft. Після видалення він перестане працювати.
+remove-shared-note = Частина цих файлів використовується й з інших папок, тому місця може звільнитися менше, ніж вони займають.
+remove-last-copy-warning = Наскільки бачить Heft, жодної копії виділеного не залишиться.
 remove-nothing = Нічого видаляти: цих шляхів уже немає в результатах сканування
 remove-items = { $n ->
     [one] { $n } елемент
@@ -190,6 +201,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = Не вдалося: { $error }
 internal-error = Внутрішня помилка: { $error }. Heft працює далі, подробиці в { $log }
+crash-closed = Heft закрився через помилку. Подробиці в { $log }
+crash-no-start = Heft не вдалося запустити: { $error }. Подробиці в { $log }
+crash-folder-left-out = Heft закрився через помилку, коли показував { $folder }, тому запустився без цієї папки. Подробиці в { $log }
+mac-menu-about = Про Heft
+mac-menu-hide = Сховати Heft
+mac-menu-hide-others = Сховати інші
+mac-menu-show-all = Показати все
+mac-menu-quit = Завершити Heft
+mac-menu-edit = Редагування
+mac-menu-undo = Скасувати
+mac-menu-redo = Повторити
+mac-menu-cut = Вирізати
+mac-menu-copy = Скопіювати
+mac-menu-paste = Вставити
+mac-menu-select-all = Вибрати все
+mac-menu-window = Вікно
+mac-menu-minimize = Сховати в Dock
+mac-menu-close = Закрити вікно
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -211,6 +240,9 @@ version-tip = Збірка { $build } · Про програму й оновле
 version-new-tip = Доступна нова версія: { $version }
 # Small button in the title bar.
 version-restart = Доступна нова версія: перезапустити
+version-restarting = Перезапуск…
+version-restart-waiting = Heft перезапуститься, коли закінчить видалення…
+version-restart-failed = Нова версія не запустилася: { $error }. Це вікно продовжує працювати. Якщо наступного разу Heft не відкриється, завантажте його знову зі сторінки випуску.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -226,10 +258,12 @@ upd-check-now = Перевірити
 upd-up-to-date = У вас остання версія Heft.
 # $error explains why, often in English (network messages).
 upd-check-failed = Не вдалося перевірити оновлення: { $error }
+upd-check-failing = Остання успішна перевірка оновлень: { $ago }. Цього разу перевірити не вдалося: { $error }
 upd-new-version = Доступна нова версія: { $version }
 # $done and $total are sizes.
 upd-downloading = Завантаження та перевірка підпису… { $done } / { $total }
 upd-installed = Встановлено версію { $version }
+upd-replaced = Новіша версія вже встановлена
 upd-restart-hint = Перезапустіть Heft, щоб перейти на нову версію. Відкриється та сама папка.
 upd-restart = Перезапустити
 upd-failed = Оновлення не встановлено
@@ -307,6 +341,7 @@ ai-can-free = Можна звільнити
 ai-nothing-yet = Знахідок поки немає. Помічник вивчає результати цього сканування й радить, що можна безпечно видалити; сам він нічого не видаляє.
 # Main button: the standard analysis.
 ai-analyze = Проаналізувати диск
+ai-analyze-via = Працює через { $via }. Назви папок і файлів, які він читає, надсилаються туди.
 # Under the big number of what can be freed.
 ai-safe-and-probably = безпечно та імовірно безпечно
 ai-what-takes = Що займає місце
@@ -329,13 +364,19 @@ ai-card-more = { $n ->
     [few] + ще { $n }
    *[many] + ще { $n }
 }
+ai-card-read-more = Ще
+ai-card-less = Згорнути
 ai-card-show = Показати
 ai-card-ask = Запитати помічника
 ai-card-hide = Приховати
+ai-group-hidden = Приховані
+ai-card-restore = Показати знову
 # Status texts.
 ai-status-offline = помічник недоступний
 ai-status-starting = запуск помічника
 ai-status-nokey = додайте ключ DeepSeek API в налаштуваннях помічника
+ai-status-nokey-api = додайте ключ { $provider } у налаштуваннях помічника
+ai-waiting = Почнеться, щойно помічник запуститься
 ai-status-failed = не вдалося отримати відповідь
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -360,6 +401,7 @@ chat-opening = Відкриття чату…
 chat-intro-title = Чим допомогти?
 chat-intro-body = Помічник бачить результати цього сканування: розміри папок, типи й вік файлів. Він лише радить, а видаляєте завжди ви.
 chat-queue-held = У черзі, не надіслано: відповідь зупинено
+chat-queue-unsent = У черзі, ще не надіслано
 chat-queue-waiting = У черзі: піде після відповіді
 chat-send = Надіслати
 # Small button: put the queued message into the running answer.
@@ -371,6 +413,10 @@ chat-stopped = Зупинено
 chat-compacting = Стискання пам’яті розмови…
 chat-compacted = Пам’ять розмови стиснуто
 chat-compact-failed = Не вдалося стиснути пам’ять розмови
+chat-not-saved = Поки не збережено ({ $error }). Heft пробує знову. Якщо закрити його зараз, цей чат або новий ключ можуть пропасти.
+chat-open-failed = Не вдалося відкрити чат: { $error }
+chat-open-elsewhere = Цей чат відкрито в іншому вікні Heft. Продовжуйте його там.
+chat-changed-elsewhere = Цей чат продовжили в іншому вікні Heft. Щоб відкрити його тут, перезапустіть Heft.
 # Labels in the developer details of a tool call.
 chat-tool = Інструмент
 chat-request = Запит
@@ -388,6 +434,19 @@ err-other-body = Помічник не зміг завершити відпов�
 err-retry = Повторити
 err-details = Подробиці для розробників
 err-hide-details = Сховати подробиці
+err-provider-any = Сервіс ШІ
+err-nokey-title-api = Помічникові потрібен ключ { $provider }
+err-key-refused-title = { $provider }: ключ не прийнято
+err-key-refused-body = Вставте правильний ключ у налаштуваннях помічника.
+err-balance-title = { $provider }: на рахунку немає коштів
+err-balance-body = Поповніть рахунок на сайті сервісу й повторіть спробу.
+err-balance-action = Поповнити
+err-limit-title = { $who } зараз не може відповісти
+err-limit-body = Ліміт вичерпано або сервіс перевантажений. Зачекайте трохи й повторіть спробу.
+err-network-title-api = { $provider }: немає зв’язку
+err-signin-title = У { $agent } потрібно увійти знову
+err-signin-body = Відкрийте { $agent }, увійдіть і повторіть спробу.
+err-agent-title = { $agent } не зміг відповісти
 
 ## The assistant: list of chats and settings
 
@@ -411,6 +470,13 @@ settings-key-ok = Ключ працює.
 settings-key-ok-balance = Ключ працює. Баланс: { $balance }
 settings-key-rejected = DeepSeek не прийняв цей ключ. Видаліть його й вставте правильний.
 settings-key-offline = Не вдалося зв’язатися з DeepSeek, щоб перевірити ключ; його збережено.
+settings-key-no-balance = Ключ працює, але на рахунку немає коштів ({ $balance }). Поповніть його, інакше запитання не пройдуть.
+settings-key-not-stored = Не вдалося зберегти ключ: { $error }
+settings-key-unreadable = Не вдалося прочитати ключ, збережений раніше. Вставте його знову.
+settings-key-change-lost = Останню зміну ключа API не збережено ({ $error }), і вона пропаде, коли Heft закриється. Відкрийте налаштування помічника, видаліть ключ і введіть його знову. Якщо macOS запитає про доступ до Зв’язки ключів, дозвольте.
+settings-key-none = Працює без ключа
+settings-key-optional = Залиште порожнім, якщо серверу не потрібен ключ.
+settings-engine-failed = Ця частина помічника не запустилася, тому ключ зараз не спрацює. Перезапустіть Heft, щоб спробувати знову. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Отримати ключ: platform.deepseek.com
 settings-model = Модель
@@ -508,8 +574,13 @@ detect-old-downloads-title = Старі інсталятори й образи �
 detect-old-downloads-consequence = завантажте знову, якщо доведеться перевстановлювати
 detect-big-old-title = Великі файли, до яких не зверталися понад рік
 detect-big-old-consequence = залежить від файлу: перевірте кожен
-detect-duplicates-title = Великі файли, схожі на дублікати
-detect-duplicates-consequence = однакові назва й розмір у різних папках; залиште одну копію (вміст не порівнювався)
+detect-extra-copies-title = Великі файли, схожі на зайві копії
+detect-extra-copies-consequence = по одній копії залишиться; порівнювалися лише назва й розмір, тому перед видаленням відкрийте файл
+detect-last-copies-consequence = для частини з них Heft не знайшов копії, яка залишиться; порівнювалися лише назва й розмір, тому перед видаленням перевірте, що копія у вас є
+detect-old-archives-title = Старі архіви в «Завантаженнях»
+detect-old-archives-consequence = там може бути єдина копія фото, резервних даних чи роботи: спершу зазирніть усередину
+detect-win-update-title = Завантажені оновлення Windows
+detect-win-update-consequence = потрібні оновлення Windows завантажить знову
 detect-recycle-title = Кошик
 detect-recycle-title-mac = Смітник
 detect-recycle-consequence = видалені файли вже не можна буде відновити
@@ -576,6 +647,8 @@ settings-agent-note = Працює за вашою підпискою { $agent }
 settings-provider = Провайдер
 settings-provider-custom = Сумісний з OpenAI
 settings-api-base = Адреса (base URL), Enter — зберегти
+settings-api-base-bad = Ця адреса не підходить. Почніть її з https://. Адреса з http:// працює лише для цього комп’ютера та вашої локальної мережі.
+settings-api-base-missing = Спершу введіть адресу сервера, наприклад http://localhost:11434/v1.
 settings-api-model = Модель, Enter — зберегти
 settings-api-key = Ключ { $provider }
 settings-api-key-store-win = Зберігається в зашифрованому вигляді для цього користувача Windows (DPAPI); ніколи не показується знову й не надсилається нікуди, крім { $provider }.
@@ -592,3 +665,63 @@ settings-models-refresh = Оновити список
 settings-models-refreshing = оновлюємо список…
 settings-models-more = Ще моделей: { $n }. Знайдіть нижче (Enter, щоб вибрати)
 settings-model-use = Використати «{ $name }»
+drive-reading = Читання…
+drive-unavailable = Зараз недоступний
+opening-folder = Відкриття { $path }…
+elev-failed = Не вдалося отримати права адміністратора. Спробуйте ще раз
+elev-restart = Перезапустіть Heft, щоб завершити оновлення, і спробуйте знову
+item-gone = Цього вже немає на диску. Рядок прибрано зі списку
+remove-admin-title = Потрібні права адміністратора
+remove-admin-trash = Без прав адміністратора Windows не дає це видалити. Перемістити до кошика від імені адміністратора?
+remove-admin-delete = Без прав адміністратора Windows не дає це видалити. Видалити назавжди від імені адміністратора? Цю дію не можна скасувати.
+remove-admin-ok = Видалити з правами адміністратора
+remove-other-disk = Не видалено: ця папка веде на інший диск або до системної папки, і все, що там лежить, зникло б. Heft не рахував її вміст
+refused-bin-name = Windows не може покласти це до кошика через назву: власну або однієї з папок, де воно лежить. Щоб видалити, клацніть правою кнопкою миші й виберіть «Видалити назавжди»
+refused-shell-name = Windows не може це відкрити: назва або одна з папок на шляху до нього закінчується крапкою чи пробілом або зарезервована системою
+refused-unclear-name = у назві є символи, з якими Windows не впорається, або її не відрізнити від сусідньої. Нічого не змінено
+refused-mount = усередині цієї папки підключено інший диск: { $path }. Спершу відключіть його, інакше все на ньому буде видалено
+refused-mac-trash = { $error } Якщо macOS не дає Heft це видалити, перемістіть до смітника через Finder
+err-setup-title = Помічник не може почати роботу
+err-setup-settings = Відкрити налаштування
+agent-missing = { $agent } не знайдено на цьому комп’ютері. Встановіть його й увійдіть, потім повторіть спробу, або виберіть інший варіант у налаштуваннях.
+agent-signed-out = У { $agent } не виконано вхід. Відкрийте { $agent } і увійдіть, потім повторіть спробу, або виберіть інший варіант у налаштуваннях.
+snapshot-lost = папка недоступна
+snapshot-lost-tip = Папку не вдалося прочитати: можливо, її диск відключено. Підключіть його й натисніть F5, а поки показано попереднє сканування.
+remove-size-folder = { $n ->
+    [one] { $size } на диску, { $n } файл
+    [few] { $size } на диску, { $n } файли
+   *[many] { $size } на диску, { $n } файлів
+}
+remove-warn-system = Ця папка потрібна системі та вашим програмам. Без неї вони можуть перестати працювати.
+remove-warn-system-file = Цим файлом керує сама система. Не видаляйте його вручну.
+remove-warn-git = Тут зберігається історія проєкту. Усе, що не вивантажено в інше місце, пропаде.
+remove-warn-browser = Тут закладки, паролі, історія та входи на сайти вашого браузера.
+remove-warn-installer = Це потрібно встановленим програмам, щоб лагодити, оновлювати й видаляти їх.
+remove-warn-keep = Heft радить залишити цю папку: вона ще потрібна.
+remove-binned = Переміщено до кошика: { $size }. Місце звільниться, коли ви очистите кошик.
+remove-binned-mac = Переміщено до смітника: { $size }. Місце звільниться, коли ви очистите смітник.
+remove-bin-open = Відкрити кошик
+remove-bin-open-mac = Відкрити смітник
+remove-bin-refuse = Це вже в кошику. Очистьте його, щоб звільнити місце.
+remove-bin-refuse-mac = Це вже в смітнику. Очистьте його, щоб звільнити місце.
+ai-bin-hint = Очистьте кошик, щоб звільнити це місце.
+ai-bin-hint-mac = Очистьте смітник, щоб звільнити це місце.
+remove-failed = Не видалено: { $n } з { $total }
+remove-partial = частину файлів уже могло бути видалено ({ $error }). Скануйте знову, щоб побачити, що залишилося.
+remove-at-least = щонайменше { $size }
+remove-uncounted-warning = Heft порахував тут не все: видалиться більше, ніж показано.
+refused-protected = це цілий диск або папка, де містяться Windows, встановлені програми чи профілі користувачів. З правами адміністратора Heft такого не видаляє. Нічого не змінено
+remove-admin-needed = Для видалення потрібні права адміністратора, елементів: { $n }
+remove-admin-continue = Продовжити…
+remove-failed-internal = внутрішня помилка
+ai-removing = Видаляється { $n } з { $total }…
+close-removing = { $n ->
+    [one] Ще видаляється { $n } елемент. Heft закриється, коли закінчить. Закрийте ще раз, щоб закрити одразу.
+    [few] Ще видаляються { $n } елементи. Heft закриється, коли закінчить. Закрийте ще раз, щоб закрити одразу.
+   *[many] Ще видаляється { $n } елементів. Heft закриється, коли закінчить. Закрийте ще раз, щоб закрити одразу.
+}
+restart-removing = { $n ->
+    [one] Ще видаляється { $n } елемент. Heft перезапуститься, коли закінчить.
+    [few] Ще видаляються { $n } елементи. Heft перезапуститься, коли закінчить.
+   *[many] Ще видаляється { $n } елементів. Heft перезапуститься, коли закінчить.
+}

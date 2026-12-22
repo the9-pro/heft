@@ -67,7 +67,6 @@ mode-size = גודל
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = בדיסק
 mode-files = קבצים
-mode-percent = אחוזים
 
 # Tabs above the table.
 tab-tree = עץ
@@ -83,6 +82,9 @@ col-files = קבצים
 col-folders = תיקיות
 # Share of the parent folder, drawn as a bar.
 col-percent = חלק מהתיקייה
+col-percent-tip-size = החלק מהתיקייה שבה הפריט נמצא, לפי גודל
+col-percent-tip-allocated = החלק מהתיקייה שבה הפריט נמצא, לפי המקום שהוא תופס בדיסק
+col-percent-tip-files = החלק מהתיקייה שבה הפריט נמצא, לפי מספר הקבצים
 col-modified = תאריך שינוי
 col-path = נתיב
 col-extension = סיומת
@@ -90,10 +92,15 @@ col-extension = סיומת
 table-scanning = סורק…
 table-unreadable = לא ניתן לקרוא את התיקייה הזו
 table-unreadable-hint = אפשר לנסות שוב כמנהל
+table-unreadable-hint-mac = יש לאפשר גישה מלאה לדיסק בהגדרות המערכת › פרטיות ואבטחה, ואז לסרוק שוב
 table-no-match = אין תוצאות התואמות לחיפוש
 table-empty = התיקייה ריקה
+table-missing = התיקייה לא נמצאה
+table-missing-hint = ייתכן שהיא הועברה או נמחקה, או שהדיסק שלה לא מחובר
+table-no-findings = העוזר לא סימן כאן דבר
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = מוחק…
+table-shared-file = הקובץ הזה מופיע בכמה מקומות בדיסק, אך נשמר פעם אחת בלבד. גודלו נספר רק באחד מהם.
 panel-after-scan = זמין בתום הסריקה
 panel-empty = אין כאן מה להציג
 
@@ -136,6 +143,7 @@ status-files = קבצים
 status-folders = תיקיות
 status-size = גודל
 status-allocated = בדיסק
+status-system-volumes = מערכת macOS עצמה משתמשת ב-{ $size } נוספים לקובצי ההפעלה ולזיכרון. גם המקום שתופסות תמונות מצב מקומיות אינו נספר.
 status-time = זמן
 # Scan speed.
 status-rate = { $n } קבצים בשנייה
@@ -143,6 +151,7 @@ elev-waiting = ממתין לאישור מנהל המערכת…
 elev-queued = תיקיות מוגנות ייקראו בתום הסריקה
 elev-reading = קורא תיקיות מוגנות…
 elev-done = התיקיות המוגנות נקראו
+elev-partial = חלק מהתיקיות עדיין מוגנות
 elev-declined = הגישה כמנהל נדחתה
 # Folders the scan was not allowed to read.
 denied-count = { $n } ללא גישה
@@ -181,6 +190,8 @@ remove-trash-ok-mac = העברה לאשפה
 remove-delete-ok = מחיקה
 remove-cannot-undo = לא ניתן לבטל פעולה זו.
 remove-self-warning = בפריטים האלה נמצאת התוכנה Heft עצמה. לאחר ההסרה היא תפסיק לעבוד.
+remove-shared-note = חלק מהקבצים האלה משמשים גם תיקיות אחרות, ולכן ייתכן שיתפנה פחות מקום מגודלם.
+remove-last-copy-warning = ככל ש-Heft יכול לראות, לא יישאר עותק של הפריטים המסומנים.
 remove-nothing = אין מה להסיר: הנתיבים האלה כבר אינם בסריקה
 remove-items = { $n ->
     [one] פריט אחד
@@ -190,6 +201,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = הפעולה נכשלה: { $error }
 internal-error = שגיאה פנימית: { $error }. Heft ממשיך לעבוד; הפרטים ב־{ $log }
+crash-closed = התוכנה Heft נסגרה בגלל שגיאה. הפרטים ב-{ $log }
+crash-no-start = לא ניתן היה להפעיל את Heft: { $error }. הפרטים ב-{ $log }
+crash-folder-left-out = התוכנה Heft נסגרה בגלל שגיאה בזמן הצגת { $folder }, ולכן הופעלה בלי התיקייה הזו. הפרטים ב-{ $log }
+mac-menu-about = על אודות Heft
+mac-menu-hide = הסתרת Heft
+mac-menu-hide-others = הסתרת האחרים
+mac-menu-show-all = הצגת הכול
+mac-menu-quit = יציאה מ-Heft
+mac-menu-edit = עריכה
+mac-menu-undo = ביטול
+mac-menu-redo = ביצוע חוזר
+mac-menu-cut = גזירה
+mac-menu-copy = העתקה
+mac-menu-paste = הדבקה
+mac-menu-select-all = בחירת הכול
+mac-menu-window = חלון
+mac-menu-minimize = מזעור
+mac-menu-close = סגירת החלון
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -211,6 +240,9 @@ version-tip = בנייה { $build } · אודות ועדכונים
 version-new-tip = גרסה חדשה זמינה: { $version }
 # Small button in the title bar.
 version-restart = גרסה חדשה זמינה: הפעלה מחדש
+version-restarting = מופעל מחדש…
+version-restart-waiting = התוכנה Heft תופעל מחדש בתום ההסרה…
+version-restart-failed = הגרסה החדשה לא הופעלה: { $error }. החלון הזה ממשיך לעבוד. אם בפעם הבאה Heft לא ייפתח, יש להוריד אותו שוב מדף הגרסה.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -226,10 +258,12 @@ upd-check-now = בדיקה עכשיו
 upd-up-to-date = התוכנה Heft מעודכנת.
 # $error explains why, often in English (network messages).
 upd-check-failed = לא ניתן לבדוק עדכונים: { $error }
+upd-check-failing = הבדיקה המוצלחת האחרונה של עדכונים: { $ago }. הבדיקה האחרונה נכשלה: { $error }
 upd-new-version = גרסה חדשה זמינה: { $version }
 # $done and $total are sizes.
 upd-downloading = מוריד ובודק את החתימה… { $done } / { $total }
 upd-installed = הותקנה גרסה { $version }
+upd-replaced = גרסה חדשה יותר כבר מותקנת
 upd-restart-hint = יש להפעיל מחדש את Heft כדי להשתמש בגרסה החדשה. אותה תיקייה תיפתח שוב.
 upd-restart = הפעלה מחדש
 upd-failed = העדכון לא הותקן
@@ -307,6 +341,7 @@ ai-can-free = אפשר לפנות
 ai-nothing-yet = עדיין לא סומן דבר. העוזר בוחן את הסריקה ומציע מה בטוח להסיר; הוא לעולם לא מוחק דבר בעצמו.
 # Main button: the standard analysis.
 ai-analyze = ניתוח הדיסק הזה
+ai-analyze-via = פועל דרך { $via }. שמות התיקיות והקבצים שהוא קורא נשלחים לשם.
 # Under the big number of what can be freed.
 ai-safe-and-probably = בטוח וכנראה בטוח
 ai-what-takes = מה תופס את המקום
@@ -329,13 +364,19 @@ ai-card-more = { $n ->
     [two] ועוד { $n } קטנים יותר
    *[other] ועוד { $n } קטנים יותר
 }
+ai-card-read-more = עוד
+ai-card-less = פחות
 ai-card-show = הצגה
 ai-card-ask = שאלה לעוזר
 ai-card-hide = הסתרה
+ai-group-hidden = מוסתרות
+ai-card-restore = הצגה מחדש
 # Status texts.
 ai-status-offline = העוזר אינו זמין
 ai-status-starting = מפעיל את העוזר
 ai-status-nokey = יש להוסיף מפתח DeepSeek API בהגדרות העוזר
+ai-status-nokey-api = יש להוסיף מפתח { $provider } בהגדרות העוזר
+ai-waiting = יתחיל ברגע שהעוזר יהיה מוכן
 ai-status-failed = התשובה נכשלה
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -360,6 +401,7 @@ chat-opening = פותח את השיחה…
 chat-intro-title = איך אפשר לעזור?
 chat-intro-body = העוזר רואה את הסריקה הזו: גדלי תיקיות, סוגי קבצים וגילם. הוא רק ממליץ; המחיקה תמיד בלחיצה שלך.
 chat-queue-held = ממתינה ולא נשלחה: התשובה נעצרה
+chat-queue-unsent = ממתינה בתור, עדיין לא נשלחה
 chat-queue-waiting = ממתינה: תישלח אחרי התשובה
 chat-send = שליחה
 # Small button: put the queued message into the running answer.
@@ -371,6 +413,10 @@ chat-stopped = נעצר
 chat-compacting = מקצר את זיכרון השיחה…
 chat-compacted = זיכרון השיחה קוצר
 chat-compact-failed = לא ניתן לקצר את זיכרון השיחה
+chat-not-saved = עדיין לא נשמרה ({ $error }). התוכנה Heft ממשיכה לנסות. אם תיסגר עכשיו, ייתכן שהשיחה הזו או מפתח חדש יאבדו.
+chat-open-failed = לא ניתן היה לפתוח את השיחה הזו: { $error }
+chat-open-elsewhere = השיחה הזו פתוחה בחלון אחר של Heft. יש להמשיך אותה שם.
+chat-changed-elsewhere = השיחה הזו נמשכה בחלון אחר של Heft. כדי לפתוח אותה כאן יש להפעיל את Heft מחדש.
 # Labels in the developer details of a tool call.
 chat-tool = כלי
 chat-request = בקשה
@@ -388,6 +434,19 @@ err-other-body = העוזר לא הצליח להשלים את התשובה.
 err-retry = ניסיון חוזר
 err-details = פרטים למפתחים
 err-hide-details = הסתרת הפרטים
+err-provider-any = שירות הבינה המלאכותית
+err-nokey-title-api = העוזר צריך מפתח { $provider }
+err-key-refused-title = המפתח לא התקבל ב-{ $provider }
+err-key-refused-body = יש להדביק את המפתח הנכון בהגדרות העוזר.
+err-balance-title = אין יתרה בחשבון ב-{ $provider }
+err-balance-body = יש להטעין את החשבון באתר השירות ולנסות שוב.
+err-balance-action = טעינת יתרה
+err-limit-title = { $who } לא יכול להשיב כרגע
+err-limit-body = המכסה נוצלה או שהשירות עמוס. יש להמתין מעט ולנסות שוב.
+err-network-title-api = אין חיבור ל-{ $provider }
+err-signin-title = יש להתחבר מחדש ל-{ $agent }
+err-signin-body = יש לפתוח את { $agent }, להתחבר ולנסות שוב.
+err-agent-title = { $agent } לא הצליח להשיב
 
 ## The assistant: list of chats and settings
 
@@ -411,6 +470,13 @@ settings-key-ok = המפתח תקין.
 settings-key-ok-balance = המפתח תקין. יתרה: { $balance }
 settings-key-rejected = המפתח לא התקבל ב-DeepSeek. יש להסיר אותו ולהדביק מפתח נכון.
 settings-key-offline = לא ניתן להגיע ל-DeepSeek כדי לבדוק את המפתח; הוא נשמר.
+settings-key-no-balance = המפתח תקין, אך אין יתרה בחשבון ({ $balance }). יש להטעין אותו, אחרת השאלות ייכשלו.
+settings-key-not-stored = לא ניתן היה לשמור את המפתח: { $error }
+settings-key-unreadable = לא ניתן היה לקרוא את המפתח ששמרתם קודם. יש להדביק אותו שוב.
+settings-key-change-lost = השינוי האחרון במפתח ה-API לא נשמר ({ $error }) ויאבד עם סגירת Heft. יש לפתוח את הגדרות העוזר, להסיר את המפתח ולהזין אותו שוב. אם macOS מבקשת גישה לצרור המפתחות, יש לאשר.
+settings-key-none = פועל בלי מפתח
+settings-key-optional = יש להשאיר ריק אם השרת לא צריך מפתח.
+settings-engine-failed = החלק הזה של העוזר לא הופעל, ולכן אי אפשר להשתמש במפתח כרגע. כדי לנסות שוב יש להפעיל את Heft מחדש. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = קבלת מפתח ב-platform.deepseek.com
 settings-model = מודל
@@ -508,8 +574,13 @@ detect-old-downloads-title = קבצי התקנה ותמונות דיסק ישנ�
 detect-old-downloads-consequence = אפשר להוריד שוב אם יהיה צורך להתקין מחדש
 detect-big-old-title = קבצים גדולים שלא נגעו בהם יותר משנה
 detect-big-old-consequence = תלוי בקובץ: יש לבדוק כל אחד
-detect-duplicates-title = קבצים גדולים שנראים כפולים
-detect-duplicates-consequence = אותו שם וגודל בתיקיות שונות; כדאי להשאיר עותק אחד (התוכן לא הושווה)
+detect-extra-copies-title = קבצים גדולים שנראים כעותקים מיותרים
+detect-extra-copies-consequence = עותק אחד מכל קובץ יישאר; הושוו רק שמות וגדלים, ולכן יש לפתוח את הקובץ לפני ההסרה
+detect-last-copies-consequence = לחלק מהקבצים האלה Heft לא מצא עותק שיישאר; הושוו רק שמות וגדלים, ולכן יש לוודא שיש לכם עותק נוסף לפני ההסרה
+detect-old-archives-title = ארכיונים ישנים בהורדות
+detect-old-archives-consequence = ייתכן שזה העותק היחיד של תמונות, גיבויים או עבודה: כדאי להציץ פנימה קודם
+detect-win-update-title = עדכוני Windows שהורדו
+detect-win-update-consequence = Windows תוריד שוב את העדכונים שהיא עדיין צריכה
 detect-recycle-title = סל המחזור
 detect-recycle-title-mac = האשפה
 detect-recycle-consequence = אי אפשר יהיה לשחזר את הקבצים שנמחקו
@@ -576,6 +647,8 @@ settings-agent-note = פועל במסגרת המנוי שלך ל-{ $agent } ומ
 settings-provider = ספק
 settings-provider-custom = תואם OpenAI
 settings-api-base = כתובת (base URL), Enter לשמירה
+settings-api-base-bad = אי אפשר להשתמש בכתובת הזו. היא צריכה להתחיל ב-https://. כתובת עם http:// פועלת רק עבור המחשב הזה והרשת המקומית שלכם.
+settings-api-base-missing = קודם יש להקליד את כתובת השרת, למשל http://localhost:11434/v1.
 settings-api-model = מודל, Enter לשמירה
 settings-api-key = מפתח { $provider }
 settings-api-key-store-win = נשמר מוצפן עבור משתמש Windows זה (DPAPI); לא יוצג שוב ולא יישלח לשום מקום מלבד { $provider }.
@@ -592,3 +665,63 @@ settings-models-refresh = רענון הרשימה
 settings-models-refreshing = מרעננים את הרשימה…
 settings-models-more = מודלים נוספים: { $n }. חפשו למטה (Enter לבחירה)
 settings-model-use = להשתמש ב־„{ $name }”
+drive-reading = קורא…
+drive-unavailable = לא זמין כרגע
+opening-folder = פותח את { $path }…
+elev-failed = הגישה כמנהל לא הופעלה. יש לנסות שוב
+elev-restart = יש להפעיל את Heft מחדש כדי לסיים את העדכון, ואז לנסות שוב
+item-gone = הפריט הזה כבר לא נמצא בדיסק. הוא הוסר מהרשימה
+remove-admin-title = נדרשות הרשאות מנהל
+remove-admin-trash = Windows לא מאפשרת ל-Heft להסיר את זה בלי הרשאות מנהל. להעביר לסל המחזור כמנהל?
+remove-admin-delete = Windows לא מאפשרת ל-Heft להסיר את זה בלי הרשאות מנהל. למחוק לצמיתות כמנהל? לא ניתן לבטל פעולה זו.
+remove-admin-ok = הסרה כמנהל
+remove-other-disk = לא הוסר: התיקייה הזו מובילה לדיסק אחר או לתיקיית מערכת, וכל מה שנמצא שם היה נמחק. Heft לא ספר את תוכנה
+refused-bin-name = Windows לא יכולה להעביר את זה לסל המחזור בגלל השם שלו או שם של אחת התיקיות שהוא נמצא בהן. כדי להסיר, יש ללחוץ עליו לחיצה ימנית ולבחור «מחיקה לצמיתות»
+refused-shell-name = Windows לא יכולה לפתוח את זה: השם שלו או שם של אחת התיקיות שהוא נמצא בהן מסתיים בנקודה או ברווח, או שמור למערכת
+refused-unclear-name = השם מכיל תווים ש-Windows לא יכולה לטפל בהם, או שאי אפשר להבדיל בינו לבין פריט אחר כאן. דבר לא שונה
+refused-mount = דיסק אחר מחובר בתוך התיקייה הזו: { $path }. יש לנתק אותו קודם, אחרת כל מה שנמצא בו יימחק
+refused-mac-trash = השגיאה: { $error } אם macOS לא מאפשרת ל-Heft להסיר את הפריט הזה, יש להעביר אותו לאשפה דרך Finder
+err-setup-title = העוזר לא יכול להתחיל
+err-setup-settings = פתיחת ההגדרות
+agent-missing = { $agent } לא נמצא במחשב הזה. יש להתקין אותו ולהתחבר, ואז לנסות שוב, או לבחור אפשרות אחרת בהגדרות.
+agent-signed-out = לא מחוברים ל-{ $agent }. יש לפתוח את { $agent } פעם אחת ולהתחבר, ואז לנסות שוב, או לבחור אפשרות אחרת בהגדרות.
+snapshot-lost = התיקייה אינה זמינה
+snapshot-lost-tip = לא ניתן היה לקרוא את התיקייה: ייתכן שהדיסק שלה מנותק. יש לחבר אותו וללחוץ על F5; בינתיים מוצגת הסריקה האחרונה.
+remove-size-folder = { $n ->
+    [one] { $size } בדיסק, קובץ אחד
+    [two] { $size } בדיסק, { $n } קבצים
+   *[other] { $size } בדיסק, { $n } קבצים
+}
+remove-warn-system = המערכת והתוכנות שלכם זקוקות לתיקייה הזו. בלעדיה הן עלולות להפסיק לעבוד.
+remove-warn-system-file = המערכת עצמה מנהלת את הקובץ הזה. אין למחוק אותו ידנית.
+remove-warn-git = כאן נשמרת ההיסטוריה של פרויקט. עבודה שלא הועלתה למקום אחר תאבד.
+remove-warn-browser = כאן נשמרים הסימניות, הסיסמאות, ההיסטוריה וההתחברויות של דפדפן.
+remove-warn-installer = תוכנות מותקנות זקוקות לזה כדי להתקן, לעדכן ולהסיר אותן.
+remove-warn-keep = התוכנה Heft ממליצה להשאיר את התיקייה הזו: משהו עדיין זקוק לה.
+remove-binned = { $size } הועברו לסל המחזור. המקום יתפנה כשסל המחזור ירוקן.
+remove-binned-mac = { $size } הועברו לאשפה. המקום יתפנה כשהאשפה תרוקן.
+remove-bin-open = פתיחת סל המחזור
+remove-bin-open-mac = פתיחת האשפה
+remove-bin-refuse = זה כבר בסל המחזור. יש לרוקן את סל המחזור כדי לפנות מקום.
+remove-bin-refuse-mac = זה כבר באשפה. יש לרוקן את האשפה כדי לפנות מקום.
+ai-bin-hint = יש לרוקן את סל המחזור כדי לפנות את המקום הזה.
+ai-bin-hint-mac = יש לרוקן את האשפה כדי לפנות את המקום הזה.
+remove-failed = לא הוסרו: { $n } מתוך { $total }
+remove-partial = ייתכן שחלק מהקבצים שבתוכה כבר נמחקו ({ $error }). יש לסרוק שוב כדי לראות מה נשאר.
+remove-at-least = לפחות { $size }
+remove-uncounted-warning = Heft לא ספר את כל מה שיש כאן: יוסר יותר ממה שמוצג.
+refused-protected = זה כונן שלם, או תיקייה שנמצאים בה Windows, התוכנות המותקנות או פרופילי המשתמשים. Heft לא מסיר דבר כזה כמנהל. שום דבר לא השתנה
+remove-admin-needed = פריטים שהסרתם דורשת הרשאות מנהל: { $n }
+remove-admin-continue = המשך…
+remove-failed-internal = שגיאה פנימית
+ai-removing = מסיר { $n } מתוך { $total }…
+close-removing = { $n ->
+    [one] פריט אחד עדיין בהסרה. התוכנה Heft תיסגר כשתסיים. יש לסגור שוב כדי לסגור מיד.
+    [two] { $n } פריטים עדיין בהסרה. התוכנה Heft תיסגר כשתסיים. יש לסגור שוב כדי לסגור מיד.
+   *[other] { $n } פריטים עדיין בהסרה. התוכנה Heft תיסגר כשתסיים. יש לסגור שוב כדי לסגור מיד.
+}
+restart-removing = { $n ->
+    [one] פריט אחד עדיין בהסרה. התוכנה Heft תופעל מחדש כשתסיים.
+    [two] { $n } פריטים עדיין בהסרה. התוכנה Heft תופעל מחדש כשתסיים.
+   *[other] { $n } פריטים עדיין בהסרה. התוכנה Heft תופעל מחדש כשתסיים.
+}

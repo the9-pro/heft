@@ -16,6 +16,9 @@ pub(crate) const F_ERROR: u8 = 1;
 pub(crate) const F_PENDING: u8 = 2;
 pub(crate) const F_BOUNDARY: u8 = 4;
 pub(crate) const F_REMOVED: u8 = 8;
+/// A file with several names in the tree (hard links), or a directory that
+/// holds some but not all names of such a file.
+pub(crate) const F_SHARED: u8 = 16;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Node {
@@ -162,6 +165,7 @@ impl Tree {
                 error: n.flags & F_ERROR != 0,
                 pending: n.flags & F_PENDING != 0,
                 boundary: n.flags & F_BOUNDARY != 0,
+                shared: n.flags & F_SHARED != 0,
             },
         }
     }
@@ -173,7 +177,10 @@ impl Tree {
     /// over the whole arena. A directory that was never listed is no longer
     /// "unfinished": it is a failed one, exactly like a directory that could
     /// not be opened, and `rescan_denied` treats both the same way.
-    pub(crate) fn mark_unlisted(tree: &parking_lot::RwLock<Tree>) {
+    ///
+    /// Returns how many directories still in the tree were marked.
+    pub(crate) fn mark_unlisted(tree: &parking_lot::RwLock<Tree>) -> u64 {
+        let mut marked = 0;
         let chunks = tree.read().nodes.chunk_count();
         for c in 0..chunks {
             let mut t = tree.write();
@@ -191,6 +198,7 @@ impl Tree {
                 if n.flags & F_REMOVED != 0 {
                     continue;
                 }
+                marked += 1;
                 let mut cur = i as u32;
                 while cur != NONE {
                     let p = &mut t.nodes[cur as usize];
@@ -200,6 +208,7 @@ impl Tree {
             }
         }
         tree.write().generation += 1;
+        marked
     }
 
     /// True when the whole subtree has been listed (always true for files).
@@ -225,19 +234,61 @@ impl Tree {
         self.children_iter(id).collect()
     }
 
-    /// Full filesystem path of a node.
-    pub fn path(&self, id: NodeId) -> PathBuf {
+    /// Names from below the root down to the node.
+    pub(crate) fn names_to(&self, id: NodeId) -> Vec<&str> {
         let mut parts = Vec::new();
         let mut cur = &self.nodes[id.0 as usize];
         while cur.parent != NONE {
             parts.push(self.name_of(cur));
             cur = &self.nodes[cur.parent as usize];
         }
-        let mut path = self.root_path.clone();
-        for part in parts.into_iter().rev() {
-            path.push(part);
+        parts.reverse();
+        parts
+    }
+
+    /// Full filesystem path of a node. Joined as text: to `PathBuf::push` a
+    /// name like `c:` or `\Users`, which another system may have written to a
+    /// Windows disk, is a new path that replaces everything before it.
+    pub fn path(&self, id: NodeId) -> PathBuf {
+        let mut path = self.root_path.clone().into_os_string();
+        let mut open = path.as_encoded_bytes().last().is_some_and(|&b| std::path::is_separator(b as char));
+        for part in self.names_to(id) {
+            if !open {
+                path.push(std::path::MAIN_SEPARATOR_STR);
+            }
+            open = false;
+            if cfg!(windows) && part.contains(['\\', '/']) {
+                // One name, not two: `platform` looks it up by this mark, as it does names that are no text.
+                path.push(part.replace(['\\', '/'], "\u{FFFD}"));
+            } else {
+                path.push(part);
+            }
         }
-        path
+        path.into()
+    }
+
+    /// The node and its ancestors, the root last.
+    pub(crate) fn chain(&self, node: u32) -> Vec<u32> {
+        let mut out = vec![node];
+        let mut cur = self.nodes[node as usize].parent;
+        while cur != NONE {
+            out.push(cur);
+            cur = self.nodes[cur as usize].parent;
+        }
+        out
+    }
+
+    /// Give a file other sizes and carry the difference up its ancestors.
+    pub(crate) fn resize(&mut self, node: u32, size: u64, allocated: u64) {
+        let n = &self.nodes[node as usize];
+        let (old_size, old_allocated) = (n.size, n.allocated);
+        let mut cur = node;
+        while cur != NONE {
+            let p = &mut self.nodes[cur as usize];
+            p.size = p.size - old_size + size;
+            p.allocated = p.allocated - old_allocated + allocated;
+            cur = p.parent;
+        }
     }
 
     /// Detach a node (after it was deleted on disk) and subtract its totals

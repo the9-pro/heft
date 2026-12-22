@@ -66,7 +66,6 @@ mode-size = Größe
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = Belegt
 mode-files = Dateien
-mode-percent = Prozent
 
 # Tabs above the table.
 tab-tree = Baum
@@ -82,6 +81,9 @@ col-files = Dateien
 col-folders = Ordner
 # Share of the parent folder, drawn as a bar.
 col-percent = Anteil
+col-percent-tip-size = Anteil am übergeordneten Ordner, nach Größe
+col-percent-tip-allocated = Anteil am übergeordneten Ordner, nach belegtem Speicherplatz
+col-percent-tip-files = Anteil am übergeordneten Ordner, nach Anzahl der Dateien
 col-modified = Geändert
 col-path = Pfad
 col-extension = Endung
@@ -89,10 +91,15 @@ col-extension = Endung
 table-scanning = Wird gescannt …
 table-unreadable = Dieser Ordner konnte nicht gelesen werden
 table-unreadable-hint = Versuchen Sie es als Administrator erneut
+table-unreadable-hint-mac = Erlauben Sie den vollständigen Festplattenzugriff unter Systemeinstellungen › Datenschutz & Sicherheit und scannen Sie dann erneut
 table-no-match = Keine Treffer für die Suche
 table-empty = Dieser Ordner ist leer
+table-missing = Dieser Ordner wurde nicht gefunden
+table-missing-hint = Er wurde vielleicht verschoben oder gelöscht, oder sein Laufwerk ist nicht verbunden
+table-no-findings = Der Assistent hat hier nichts markiert
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = wird gelöscht …
+table-shared-file = Diese Datei erscheint an mehreren Stellen des Laufwerks, ist aber nur einmal gespeichert. Ihre Größe wird nur an einer dieser Stellen mitgezählt.
 panel-after-scan = Verfügbar, sobald der Scan abgeschlossen ist
 panel-empty = Hier ist nichts anzuzeigen
 
@@ -134,6 +141,7 @@ status-files = Dateien
 status-folders = Ordner
 status-size = Größe
 status-allocated = Belegt
+status-system-volumes = macOS selbst belegt weitere { $size } für Startdateien und Arbeitsspeicher. Speicher, den lokale Snapshots belegen, ist ebenfalls nicht mitgezählt.
 status-time = Dauer
 # Scan speed.
 status-rate = { $n } Dateien/s
@@ -141,6 +149,7 @@ elev-waiting = Warten auf Administratorgenehmigung …
 elev-queued = Geschützte Ordner werden nach dem Scan gelesen
 elev-reading = Geschützte Ordner werden gelesen …
 elev-done = Geschützte Ordner gelesen
+elev-partial = Einige Ordner sind weiterhin geschützt
 elev-declined = Administratorzugriff abgelehnt
 # Folders the scan was not allowed to read.
 denied-count = { $n } ohne Zugriff
@@ -179,6 +188,8 @@ remove-trash-ok-mac = In den Papierkorb
 remove-delete-ok = Löschen
 remove-cannot-undo = Das lässt sich nicht rückgängig machen.
 remove-self-warning = Hier ist Heft selbst enthalten. Danach funktioniert Heft nicht mehr.
+remove-shared-note = Einige dieser Dateien werden auch von anderen Ordnern aus verwendet, deshalb wird möglicherweise weniger Platz frei, als die Größe angibt.
+remove-last-copy-warning = Soweit Heft erkennen kann, bleibt von den markierten Elementen keine Kopie übrig.
 remove-nothing = Nichts zu entfernen: Diese Pfade sind nicht mehr im Scan enthalten
 remove-items = { $n ->
     [one] { $n } Element
@@ -187,6 +198,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = Vorgang fehlgeschlagen: { $error }
 internal-error = Interner Fehler: { $error }. Heft läuft weiter, Details in { $log }
+crash-closed = Heft musste wegen eines Fehlers beendet werden. Einzelheiten stehen in { $log }
+crash-no-start = Heft konnte nicht gestartet werden: { $error }. Einzelheiten stehen in { $log }
+crash-folder-left-out = Heft wurde wegen eines Fehlers bei der Anzeige von { $folder } beendet und ohne diesen Ordner neu gestartet. Einzelheiten stehen in { $log }
+mac-menu-about = Über Heft
+mac-menu-hide = Heft ausblenden
+mac-menu-hide-others = Andere ausblenden
+mac-menu-show-all = Alle einblenden
+mac-menu-quit = Heft beenden
+mac-menu-edit = Bearbeiten
+mac-menu-undo = Widerrufen
+mac-menu-redo = Wiederholen
+mac-menu-cut = Ausschneiden
+mac-menu-copy = Kopieren
+mac-menu-paste = Einsetzen
+mac-menu-select-all = Alles auswählen
+mac-menu-window = Fenster
+mac-menu-minimize = Im Dock ablegen
+mac-menu-close = Fenster schließen
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -208,6 +237,9 @@ version-tip = Build { $build } · Info und Updates
 version-new-tip = Neue Version verfügbar: { $version }
 # Small button in the title bar.
 version-restart = Neue Version verfügbar: Neu starten
+version-restarting = Neustart …
+version-restart-waiting = Heft startet neu, sobald das Entfernen abgeschlossen ist …
+version-restart-failed = Die neue Version wurde nicht gestartet: { $error }. Dieses Fenster funktioniert weiter. Falls Heft beim nächsten Mal nicht startet, laden Sie es erneut von der Release-Seite herunter.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -223,10 +255,12 @@ upd-check-now = Jetzt prüfen
 upd-up-to-date = Heft ist auf dem neuesten Stand.
 # $error explains why, often in English (network messages).
 upd-check-failed = Die Suche nach Updates ist fehlgeschlagen: { $error }
+upd-check-failing = Letzte erfolgreiche Suche nach Updates: { $ago }. Die letzte Suche ist fehlgeschlagen: { $error }
 upd-new-version = Neue Version verfügbar: { $version }
 # $done and $total are sizes.
 upd-downloading = Download läuft, Signatur wird geprüft … { $done } / { $total }
 upd-installed = Version { $version } installiert
+upd-replaced = Eine neuere Version ist bereits installiert
 upd-restart-hint = Starten Sie Heft neu, um die neue Version zu nutzen. Derselbe Ordner wird wieder geöffnet.
 upd-restart = Neu starten
 upd-failed = Das Update wurde nicht installiert
@@ -303,6 +337,7 @@ ai-can-free = Lässt sich freigeben
 ai-nothing-yet = Noch ist nichts markiert. Der Assistent sieht sich diesen Scan an und schlägt vor, was sich gefahrlos entfernen lässt. Er löscht nie selbst etwas.
 # Main button: the standard analysis.
 ai-analyze = Dieses Laufwerk analysieren
+ai-analyze-via = Arbeitet über { $via }. Die Namen der Ordner und Dateien, die es liest, werden dorthin gesendet.
 # Under the big number of what can be freed.
 ai-safe-and-probably = sicher und wahrscheinlich sicher
 ai-what-takes = Was den Platz belegt
@@ -322,13 +357,19 @@ ai-card-more = { $n ->
     [one] + { $n } kleinerer
    *[other] + { $n } kleinere
 }
+ai-card-read-more = Mehr
+ai-card-less = Weniger
 ai-card-show = Anzeigen
 ai-card-ask = Assistenten fragen
 ai-card-hide = Ausblenden
+ai-group-hidden = Ausgeblendet
+ai-card-restore = Wieder anzeigen
 # Status texts.
 ai-status-offline = der Assistent ist nicht verfügbar
 ai-status-starting = der Assistent wird gestartet
 ai-status-nokey = DeepSeek-API-Schlüssel in den Assistenten-Einstellungen hinzufügen
+ai-status-nokey-api = Schlüssel für { $provider } in den Assistenten-Einstellungen hinzufügen
+ai-waiting = Startet, sobald der Assistent bereit ist
 ai-status-failed = die Antwort ist fehlgeschlagen
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -353,6 +394,7 @@ chat-opening = Chat wird geöffnet …
 chat-intro-title = Wie kann ich helfen?
 chat-intro-body = Der Assistent sieht diesen Scan: Ordnergrößen, Dateitypen und Alter. Er gibt nur Empfehlungen; gelöscht wird nur auf Ihren Klick hin.
 chat-queue-held = In der Warteschlange, nicht gesendet: Die Antwort wurde gestoppt
+chat-queue-unsent = In der Warteschlange, noch nicht gesendet
 chat-queue-waiting = In der Warteschlange: wird nach der Antwort gesendet
 chat-send = Senden
 # Small button: put the queued message into the running answer.
@@ -364,6 +406,10 @@ chat-stopped = Gestoppt
 chat-compacting = Chatverlauf wird gekürzt …
 chat-compacted = Chatverlauf gekürzt
 chat-compact-failed = Der Chatverlauf konnte nicht gekürzt werden
+chat-not-saved = Noch nicht gespeichert ({ $error }). Heft versucht es weiter. Wenn Sie es jetzt schließen, können dieser Chat oder ein neuer Schlüssel verloren gehen.
+chat-open-failed = Dieser Chat konnte nicht geöffnet werden: { $error }
+chat-open-elsewhere = Dieser Chat ist in einem anderen Heft-Fenster geöffnet. Setzen Sie ihn dort fort.
+chat-changed-elsewhere = Dieser Chat wurde in einem anderen Heft-Fenster fortgesetzt. Starten Sie Heft neu, um ihn hier zu öffnen.
 # Labels in the developer details of a tool call.
 chat-tool = Werkzeug
 chat-request = Anfrage
@@ -381,6 +427,19 @@ err-other-body = Der Assistent konnte diese Antwort nicht abschließen.
 err-retry = Erneut versuchen
 err-details = Details für Entwickler
 err-hide-details = Details ausblenden
+err-provider-any = KI-Anbieter
+err-nokey-title-api = Der Assistent braucht einen Schlüssel für { $provider }
+err-key-refused-title = { $provider } hat den Schlüssel nicht akzeptiert
+err-key-refused-body = Fügen Sie in den Assistenten-Einstellungen den richtigen Schlüssel ein.
+err-balance-title = { $provider }: Guthaben aufgebraucht
+err-balance-body = Laden Sie das Konto auf der Website des Anbieters auf und versuchen Sie es dann erneut.
+err-balance-action = Aufladen
+err-limit-title = { $who } kann gerade nicht antworten
+err-limit-body = Das Limit ist aufgebraucht oder der Dienst ist ausgelastet. Warten Sie einen Moment und versuchen Sie es erneut.
+err-network-title-api = Keine Verbindung zu { $provider }
+err-signin-title = { $agent } verlangt eine erneute Anmeldung
+err-signin-body = Öffnen Sie { $agent }, melden Sie sich an und versuchen Sie es dann erneut.
+err-agent-title = { $agent } konnte nicht antworten
 
 ## The assistant: list of chats and settings
 
@@ -404,6 +463,13 @@ settings-key-ok = Der Schlüssel funktioniert.
 settings-key-ok-balance = Der Schlüssel funktioniert. Guthaben: { $balance }
 settings-key-rejected = DeepSeek hat diesen Schlüssel nicht akzeptiert. Entfernen Sie ihn und fügen Sie den richtigen ein.
 settings-key-offline = DeepSeek war zur Prüfung nicht erreichbar; der Schlüssel ist gespeichert.
+settings-key-no-balance = Der Schlüssel funktioniert, aber das Konto hat kein Guthaben mehr ({ $balance }). Laden Sie es auf, sonst schlagen die Fragen fehl.
+settings-key-not-stored = Der Schlüssel konnte nicht gespeichert werden: { $error }
+settings-key-unreadable = Der zuvor gespeicherte Schlüssel konnte nicht gelesen werden. Fügen Sie ihn erneut ein.
+settings-key-change-lost = Die letzte Änderung an Ihrem API-Schlüssel wurde nicht gespeichert ({ $error }) und geht beim Schließen von Heft verloren. Öffnen Sie die Assistenten-Einstellungen, entfernen Sie den Schlüssel und geben Sie ihn erneut ein. Wenn macOS um Zugriff auf den Schlüsselbund bittet, erlauben Sie ihn.
+settings-key-none = Funktioniert ohne Schlüssel
+settings-key-optional = Lassen Sie das Feld leer, wenn der Server keinen Schlüssel braucht.
+settings-engine-failed = Dieser Teil des Assistenten konnte nicht gestartet werden, daher kann gerade kein Schlüssel verwendet werden. Starten Sie Heft neu und versuchen Sie es erneut. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Schlüssel auf platform.deepseek.com holen
 settings-model = Modell
@@ -500,8 +566,13 @@ detect-old-downloads-title = Alte Installationsprogramme und Datenträgerabbilde
 detect-old-downloads-consequence = bei einer Neuinstallation erneut herunterladen
 detect-big-old-title = Große Dateien, seit über einem Jahr unverändert
 detect-big-old-consequence = hängt von der Datei ab: jede einzeln prüfen
-detect-duplicates-title = Große Dateien, die doppelt vorhanden sein könnten
-detect-duplicates-consequence = gleicher Name und gleiche Größe in verschiedenen Ordnern; behalten Sie eine Kopie (Inhalte werden nicht verglichen)
+detect-extra-copies-title = Große Dateien, die wie überzählige Kopien aussehen
+detect-extra-copies-consequence = von jeder bleibt eine Kopie erhalten; verglichen wurden nur Namen und Größen, öffnen Sie daher eine Datei, bevor Sie sie entfernen
+detect-last-copies-consequence = bei einigen davon hat Heft keine Kopie gefunden, die erhalten bliebe; verglichen wurden nur Namen und Größen, prüfen Sie daher vor dem Entfernen, ob Sie eine weitere Kopie haben
+detect-old-archives-title = Alte Archive in Downloads
+detect-old-archives-consequence = könnten die einzige Kopie von Fotos, Backups oder Arbeit sein: schauen Sie zuerst hinein
+detect-win-update-title = Heruntergeladene Windows-Updates
+detect-win-update-consequence = Windows lädt die Updates, die es noch braucht, erneut herunter
 detect-recycle-title = Papierkorb
 detect-recycle-title-mac = Papierkorb
 detect-recycle-consequence = gelöschte Dateien lassen sich nicht mehr wiederherstellen
@@ -567,6 +638,8 @@ settings-agent-note = Läuft über Ihr { $agent }-Abo und dessen Limits. Heft gi
 settings-provider = Anbieter
 settings-provider-custom = OpenAI-kompatibel
 settings-api-base = Adresse (Base-URL), Enter zum Speichern
+settings-api-base-bad = Diese Adresse kann nicht verwendet werden. Sie muss mit https:// beginnen. Eine http://-Adresse funktioniert nur für diesen Computer und Ihr lokales Netzwerk.
+settings-api-base-missing = Geben Sie zuerst die Adresse des Servers ein, zum Beispiel http://localhost:11434/v1.
 settings-api-model = Modell, Enter zum Speichern
 settings-api-key = { $provider }-Schlüssel
 settings-api-key-store-win = Verschlüsselt für diesen Windows-Benutzer gespeichert (DPAPI); wird nie wieder angezeigt und nur an { $provider } gesendet.
@@ -583,3 +656,60 @@ settings-models-refresh = Liste aktualisieren
 settings-models-refreshing = Liste wird aktualisiert…
 settings-models-more = Weitere Modelle: { $n }. Unten suchen (Enter zum Auswählen)
 settings-model-use = „{ $name }“ verwenden
+drive-reading = Wird gelesen …
+drive-unavailable = Derzeit nicht verfügbar
+opening-folder = { $path } wird geöffnet …
+elev-failed = Der Administratorzugriff wurde nicht gestartet. Versuchen Sie es erneut
+elev-restart = Starten Sie Heft neu, um das Update abzuschließen, und versuchen Sie es dann erneut
+item-gone = Dieses Element ist nicht mehr auf dem Laufwerk. Es wurde aus der Liste entfernt
+remove-admin-title = Administratorrechte erforderlich
+remove-admin-trash = Windows erlaubt Heft nicht, dies ohne Administratorrechte zu entfernen. Als Administrator in den Papierkorb legen?
+remove-admin-delete = Windows erlaubt Heft nicht, dies ohne Administratorrechte zu entfernen. Als Administrator endgültig löschen? Das lässt sich nicht rückgängig machen.
+remove-admin-ok = Als Administrator entfernen
+remove-other-disk = Nicht entfernt: Dieser Ordner führt auf ein anderes Laufwerk oder in einen Systemordner, und alles dort würde gelöscht. Heft hat seinen Inhalt nicht mitgezählt
+refused-bin-name = Windows kann dies wegen seines Namens oder des Namens eines übergeordneten Ordners nicht in den Papierkorb legen. Zum Entfernen klicken Sie es mit der rechten Maustaste an und wählen „Endgültig löschen“
+refused-shell-name = Windows kann dies nicht öffnen: Sein Name oder der Name eines übergeordneten Ordners endet mit einem Punkt oder einem Leerzeichen oder ist vom System reserviert
+refused-unclear-name = der Name enthält Zeichen, mit denen Windows nicht umgehen kann, oder lässt sich nicht von einem anderen Element hier unterscheiden. Es wurde nichts geändert
+refused-mount = in diesem Ordner ist ein weiteres Laufwerk eingebunden: { $path }. Trennen Sie es zuerst, sonst würde alles darauf gelöscht
+refused-mac-trash = { $error } Falls macOS Heft das Entfernen dieses Elements nicht erlaubt, legen Sie es im Finder in den Papierkorb
+err-setup-title = Der Assistent kann nicht starten
+err-setup-settings = Einstellungen öffnen
+agent-missing = { $agent } wurde auf diesem Computer nicht gefunden. Installieren Sie es und melden Sie sich an, versuchen Sie es dann erneut oder wählen Sie in den Einstellungen eine andere Option.
+agent-signed-out = Bei { $agent } sind Sie nicht angemeldet. Öffnen Sie { $agent } einmal und melden Sie sich an, versuchen Sie es dann erneut oder wählen Sie in den Einstellungen eine andere Option.
+snapshot-lost = Ordner nicht verfügbar
+snapshot-lost-tip = Der Ordner konnte nicht gelesen werden: Möglicherweise ist sein Laufwerk getrennt. Verbinden Sie es und drücken Sie F5; bis dahin wird der letzte Scan angezeigt.
+remove-size-folder = { $n ->
+    [one] { $size } belegt, { $n } Datei
+   *[other] { $size } belegt, { $n } Dateien
+}
+remove-warn-system = Das System und Ihre Programme brauchen diesen Ordner. Ohne ihn funktionieren sie möglicherweise nicht mehr.
+remove-warn-system-file = Das System verwaltet diese Datei selbst. Löschen Sie sie nicht von Hand.
+remove-warn-git = Hier liegt der Verlauf eines Projekts. Arbeit, die nicht anderswo hochgeladen wurde, geht verloren.
+remove-warn-browser = Hier werden Lesezeichen, Passwörter, Verlauf und Anmeldungen eines Browsers gespeichert.
+remove-warn-installer = Installierte Programme brauchen dies, um repariert, aktualisiert oder deinstalliert zu werden.
+remove-warn-keep = Heft rät, diesen Ordner zu behalten: Etwas braucht ihn noch.
+remove-binned = { $size } in den Papierkorb gelegt. Der Speicherplatz wird frei, wenn der Papierkorb geleert wird.
+remove-binned-mac = { $size } in den Papierkorb gelegt. Der Speicherplatz wird frei, wenn der Papierkorb geleert wird.
+remove-bin-open = Papierkorb öffnen
+remove-bin-open-mac = Papierkorb öffnen
+remove-bin-refuse = Dies liegt bereits im Papierkorb. Leeren Sie den Papierkorb, um den Speicherplatz freizugeben.
+remove-bin-refuse-mac = Dies liegt bereits im Papierkorb. Leeren Sie den Papierkorb, um den Speicherplatz freizugeben.
+ai-bin-hint = Leeren Sie den Papierkorb, um diesen Speicherplatz freizugeben.
+ai-bin-hint-mac = Leeren Sie den Papierkorb, um diesen Speicherplatz freizugeben.
+remove-failed = Nicht entfernt: { $n } von { $total }
+remove-partial = einige Dateien darin sind möglicherweise schon gelöscht ({ $error }). Scannen Sie erneut, um zu sehen, was übrig ist.
+remove-at-least = mindestens { $size }
+remove-uncounted-warning = Heft hat hier nicht alles gezählt: Es wird mehr entfernt als angezeigt.
+refused-protected = das ist ein ganzes Laufwerk oder enthält Windows, die installierten Programme oder die Benutzerprofile. So etwas entfernt Heft nicht als Administrator. Es wurde nichts geändert
+remove-admin-needed = Elemente, für deren Entfernen Administratorrechte nötig sind: { $n }
+remove-admin-continue = Weiter…
+remove-failed-internal = interner Fehler
+ai-removing = { $n } von { $total } werden entfernt …
+close-removing = { $n ->
+    [one] { $n } Element wird noch entfernt. Heft schließt sich, sobald dies erledigt ist. Schließen Sie es erneut, um sofort zu schließen.
+   *[other] { $n } Elemente werden noch entfernt. Heft schließt sich, sobald dies erledigt ist. Schließen Sie es erneut, um sofort zu schließen.
+}
+restart-removing = { $n ->
+    [one] { $n } Element wird noch entfernt. Heft startet neu, sobald dies erledigt ist.
+   *[other] { $n } Elemente werden noch entfernt. Heft startet neu, sobald dies erledigt ist.
+}

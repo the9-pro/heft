@@ -451,13 +451,21 @@ impl WindowsPlatform {
                     if check_device_lost(&directx_device.device)
                         || invalidate_devices.fetch_and(false, Ordering::Acquire)
                     {
+                        // heft: device. Upstream panicked here, which left the window without
+                        // repaints for good. Try again every second until it works.
                         if let Err(err) = handle_gpu_device_lost(
                             &mut directx_device,
                             platform_window.as_raw(),
                             validation_number,
                             &all_windows,
                         ) {
-                            panic!("Device lost: {err}");
+                            log::error!("Device lost, trying again: {err:#}");
+                            invalidate_devices.store(true, Ordering::Release);
+                        }
+                        // Set by the failure above or by a window that could not use the new devices.
+                        if invalidate_devices.load(Ordering::Acquire) {
+                            std::thread::sleep(std::time::Duration::from_secs(1));
+                            continue;
                         }
                     }
                     let Some(all_windows) = all_windows.upgrade() else {
@@ -465,15 +473,17 @@ impl WindowsPlatform {
                     };
                     for hwnd in all_windows.read().iter() {
                         unsafe {
+                            // heft: idle. Upstream invalidated hidden and minimised windows too, which
+                            // woke the UI thread on every refresh for nothing: they draw nothing, and
+                            // the first vsync after they are shown again redraws them.
+                            if !IsWindowVisible(hwnd.as_raw()).as_bool()
+                                || IsIconic(hwnd.as_raw()).as_bool()
+                            {
+                                hwnd.frame_signal.take();
+                                continue;
+                            }
                             if let Some(signal_at) = signal_at {
-                                if IsWindowVisible(hwnd.as_raw()).as_bool()
-                                    && !IsIconic(hwnd.as_raw()).as_bool()
-                                {
-                                    hwnd.frame_signal.record(signal_at, signal_source);
-                                } else {
-                                    // Hidden windows may not consume WM_PAINT until shown again.
-                                    hwnd.frame_signal.take();
-                                }
+                                hwnd.frame_signal.record(signal_at, signal_source);
                             }
                             RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE)
                                 .ok()

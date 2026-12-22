@@ -133,25 +133,32 @@ pub fn apply(h: &Handle, conf: &ApiConf) -> Result<(), String> {
     h.rpc("settings/replace", json!({ "ns": "llm-pi-ai", "section": { "providers": providers } })).wait().map(|_| ())
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).build().into()
+/// GET on the engine's own path to the network: a key that checks out here also works in a turn.
+fn get(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Value), String> {
+    let (status, body) = dsh_qjs::http_get(url, headers, Duration::from_secs(10), 16 << 20)?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or_default()))
 }
+
+/// The credential stored for a custom server that needs no key: the route reads one all the same.
+pub const NO_KEY: &str = "none";
 
 /// Does the key work? DeepSeek: the balance; OpenRouter: its key info; others: their model list (no tokens spent).
 pub fn check(conf: &ApiConf, key: &str) -> KeyCheck {
-    let a = agent();
+    let bearer = format!("Bearer {key}");
+    let auth = [("Authorization", bearer.as_str())];
     let resp = match conf.provider {
-        ApiProvider::DeepSeek => a.get("https://api.deepseek.com/user/balance").header("Authorization", &format!("Bearer {key}")).call(),
+        ApiProvider::DeepSeek => get("https://api.deepseek.com/user/balance", &auth),
         // OpenRouter's model list is public: its key endpoint is what checks the key.
-        ApiProvider::OpenRouter => a.get(&format!("{}/key", conf.base())).header("Authorization", &format!("Bearer {key}")).call(),
-        ApiProvider::Anthropic => a.get(&format!("{}/v1/models", conf.base().trim_end_matches("/v1"))).header("x-api-key", key).header("anthropic-version", "2023-06-01").call(),
-        _ => a.get(&format!("{}/models", conf.base())).header("Authorization", &format!("Bearer {key}")).call(),
+        ApiProvider::OpenRouter => get(&format!("{}/key", conf.base()), &auth),
+        ApiProvider::Anthropic => get(&format!("{}/v1/models", conf.base().trim_end_matches("/v1")), &[("x-api-key", key), ("anthropic-version", "2023-06-01")]),
+        _ => get(&format!("{}/models", conf.base()), &auth),
     };
-    let Ok(mut resp) = resp else { return KeyCheck::Offline };
-    match resp.status().as_u16() {
+    let Ok((status, v)) = resp else { return KeyCheck::Offline };
+    match status {
         200 if conf.provider == ApiProvider::DeepSeek => {
-            let v: Value = resp.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let b = &v["balance_infos"][0];
+            // One entry per currency: the one with money in it.
+            let infos = v["balance_infos"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let b = infos.iter().find(|b| b["total_balance"].as_str().is_some_and(|n| !zero_balance(n))).or(infos.first()).unwrap_or(&Value::Null);
             KeyCheck::Ok(match (b["total_balance"].as_str(), b["currency"].as_str()) {
                 (Some(n), Some(c)) => format!("{n} {c}"),
                 _ => String::new(),
@@ -163,20 +170,20 @@ pub fn check(conf: &ApiConf, key: &str) -> KeyCheck {
     }
 }
 
+/// A balance as `KeyCheck::Ok` tells it ("0.00 USD") with nothing left.
+pub fn zero_balance(b: &str) -> bool {
+    b.split_whitespace().next().and_then(|n| n.parse::<f64>().ok()).is_some_and(|n| n <= 0.)
+}
+
 /// The provider's model ids for suggestions in a model field (after a key worked). Empty for DeepSeek
 /// (its route has its own list) or when the list could not be read.
 pub fn models(conf: &ApiConf, key: &str) -> Vec<String> {
-    let a = agent();
     let resp = match conf.provider {
         ApiProvider::DeepSeek => return Vec::new(),
-        ApiProvider::Anthropic => a.get(&format!("{}/v1/models?limit=1000", conf.base().trim_end_matches("/v1"))).header("x-api-key", key).header("anthropic-version", "2023-06-01").call(),
-        _ => a.get(&format!("{}/models", conf.base())).header("Authorization", &format!("Bearer {key}")).call(),
+        ApiProvider::Anthropic => get(&format!("{}/v1/models?limit=1000", conf.base().trim_end_matches("/v1")), &[("x-api-key", key), ("anthropic-version", "2023-06-01")]),
+        _ => get(&format!("{}/models", conf.base()), &[("Authorization", &format!("Bearer {key}"))]),
     };
-    let Ok(mut resp) = resp else { return Vec::new() };
-    if resp.status().as_u16() != 200 {
-        return Vec::new();
-    }
-    let v: Value = resp.body_mut().with_config().limit(16 << 20).read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let Ok((200, v)) = resp else { return Vec::new() };
     let mut ids: Vec<String> = v["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
     ids.sort();
     ids.dedup();

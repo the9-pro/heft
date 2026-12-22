@@ -7,6 +7,7 @@
 
 use super::record::{Chunk, Link, NONE, R_COUNTED, R_DATA, R_DIR, R_LINKED, R_REPARSE, R_USED, Rec};
 use crate::NodeKind;
+use crate::scan::backend::holds_content;
 use crate::scan::{Listing, NativePath};
 use std::collections::VecDeque;
 
@@ -15,11 +16,6 @@ const ROOT: u32 = 5;
 // Reparse tags, same rules as the walker (scan/windows.rs).
 const TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const TAG_SYMLINK: u32 = 0xA000_000C;
-const TAG_ONEDRIVE: u32 = 0x8000_0021;
-
-fn is_cloud(tag: u32) -> bool {
-    tag & 0xFFFF_0FFF == 0x9000_001A || tag == TAG_ONEDRIVE
-}
 
 pub(crate) struct Parsed {
     /// Indexed by record number; unused slots have flags 0.
@@ -83,6 +79,8 @@ pub(crate) fn emit(mut p: Parsed, sink: &mut dyn FnMut(Listing) -> bool) {
         sink(Listing { error: true, ..Default::default() });
         return;
     }
+    // The root has no parent: a name that gives it one would make the walk below endless.
+    p.recs[ROOT as usize].flags |= R_LINKED;
     // Children grouped by parent: counting sort of the links.
     let mut start = vec![0u32; n + 1];
     let mut orphans = 0u64;
@@ -129,7 +127,7 @@ pub(crate) fn emit(mut p: Parsed, sink: &mut dyn FnMut(Listing) -> bool) {
             if r.flags & R_DIR != 0 {
                 if reparse && r.tag == TAG_SYMLINK {
                     out.push(name_off, NodeKind::Symlink, 0, 0, mtime, false, None);
-                } else if reparse && !is_cloud(r.tag) {
+                } else if reparse && !holds_content(r.tag) {
                     // Junctions and mount points: a boundary, not entered.
                     out.push(name_off, NodeKind::Dir, 0, 0, mtime, true, None);
                 } else {
@@ -138,15 +136,16 @@ pub(crate) fn emit(mut p: Parsed, sink: &mut dyn FnMut(Listing) -> bool) {
                 }
             } else if reparse && (r.tag == TAG_SYMLINK || r.tag == TAG_MOUNT_POINT) {
                 out.push(name_off, NodeKind::Symlink, 0, 0, mtime, false, None);
-            } else if r.flags & R_COUNTED != 0 {
-                // Further hard link: the first name carries the size.
-                out.push(name_off, NodeKind::File, 0, 0, mtime, false, None);
             } else {
-                r.flags |= R_COUNTED;
-                named_total += r.named_alloc;
+                // Every name of a hard-linked file carries the size and the id
+                // the walker sees; the receiver counts it once.
+                if r.flags & R_COUNTED == 0 {
+                    r.flags |= R_COUNTED;
+                    named_total += r.named_alloc;
+                }
                 // Metafiles such as $UsnJrnl or $Secure keep everything in named streams.
                 let size = if r.size == 0 && name.starts_with('$') { r.named_alloc } else { r.size };
-                out.push(name_off, NodeKind::File, size, r.alloc + r.named_alloc, mtime, false, None);
+                out.push_file(name_off, size, r.alloc + r.named_alloc, mtime, (l.owner as u64, 0));
             }
         }
         emitted += out.entries.len() as u64;

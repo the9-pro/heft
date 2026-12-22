@@ -9,7 +9,7 @@
 //! before the listing of its parent directory has been applied by another
 //! worker; it then stays pending until the directory's node exists.
 
-use super::{Ctx, Listing, NativePath, backend};
+use super::{Ctx, Listing, NativePath, StopOnPanic, backend, guard_listing};
 use crate::NodeId;
 use crate::tree::{Added, Applied, Tree};
 use parking_lot::{Condvar, Mutex, RwLock, RwLockWriteGuard};
@@ -114,6 +114,7 @@ impl Queue {
 type Pending = (NodeId, u32, Listing);
 
 pub(crate) fn run(me: usize, ctx: &Ctx, queue: &Queue, tree: &RwLock<Tree>) {
+    let _guard = StopOnPanic(&ctx.shared);
     let mut lister = backend::Lister::new(ctx);
     let mut pending: Vec<Pending> = Vec::new();
     let mut pending_entries = 0usize;
@@ -142,14 +143,20 @@ pub(crate) fn run(me: usize, ctx: &Ctx, queue: &Queue, tree: &RwLock<Tree>) {
         if pending.is_empty() {
             oldest = Instant::now();
         }
-        let mut listing = Listing::default();
-        lister.list(&job.path, ctx, &mut listing);
-        // core-elevate hook: a directory this process may not read is listed by the elevated helper.
-        #[cfg(windows)]
-        if listing.error && listing.entries.is_empty() && crate::elevate::helper_connected() {
-            crate::elevate::relist(ctx, &job.path, &mut listing);
-        }
+        let listing = guard_listing(|listing| {
+            lister.list(&job.path, ctx, listing);
+            // core-elevate hook: a directory this process may not read is listed by the elevated helper.
+            #[cfg(windows)]
+            if listing.error && listing.entries.is_empty() && crate::elevate::helper_connected() {
+                crate::elevate::relist(ctx, &job.path, listing);
+            }
+        });
+        let mut listing = listing.unwrap_or_else(|| {
+            lister = backend::Lister::new(ctx);
+            Listing { error: true, ..Default::default() }
+        });
         let first = ctx.reserve(listing.entries.len());
+        ctx.claim_links(first, &mut listing);
         let subdirs = std::mem::take(&mut listing.subdirs);
         if !subdirs.is_empty() {
             let count = subdirs.len();
@@ -170,6 +177,10 @@ pub(crate) fn run(me: usize, ctx: &Ctx, queue: &Queue, tree: &RwLock<Tree>) {
     // Listings still waiting for a parent that another worker is about to apply.
     while !pending.is_empty() {
         if flush(ctx, tree, &mut pending) == 0 {
+            if ctx.shared.broken.load(Ordering::Relaxed) {
+                // The parent's listing is lost with the thread that had it.
+                break;
+            }
             std::thread::sleep(Duration::from_micros(200));
         }
     }

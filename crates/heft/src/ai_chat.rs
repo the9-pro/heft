@@ -13,8 +13,7 @@ use crate::app::{HeftApp, P_AI, P_ROOT, P_TOOLBAR};
 use crate::i18n::t;
 use crate::theme::{Pal, card};
 use gpui_kit::assets::IconName as Ico;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::tooltip::Tooltip;
@@ -44,6 +43,10 @@ pub struct ChatUi {
     pub texts: HashMap<u64, (Entity<TextViewState>, usize)>,
     pub composer: Entity<TextareaState>,
     pub key_input: Entity<InputState>,
+    /// The key just sent: the field is emptied when the driver has saved it.
+    key_sent: String,
+    /// What is wrong with the typed server address (a text key).
+    pub api_base_error: Option<&'static str>,
     /// Settings: another agent model, the API address and model.
     pub agent_model_input: Entity<InputState>,
     pub api_base_input: Entity<InputState>,
@@ -60,7 +63,7 @@ pub struct ChatUi {
     /// Placeholders of the agent and API model fields as last set.
     pub placeholders: [String; 2],
     /// The composer's placeholder is for (working, language generation).
-    placeholder_for: (bool, u64),
+    pub placeholder_for: (bool, u64),
 }
 
 impl ChatUi {
@@ -96,7 +99,7 @@ impl ChatUi {
                     _ => this.chat_pick_model(crate::ai_chat_backend::Pick::Api, None, window, cx),
                 },
                 // Suggestions follow what is typed.
-                InputEvent::Change if which != 1 => this.touch(P_AI, cx),
+                InputEvent::Change if which != 1 || this.ai.cu.api_base_error.take().is_some() => this.touch(P_AI, cx),
                 _ => {}
             }));
         }
@@ -110,6 +113,8 @@ impl ChatUi {
             texts: HashMap::new(),
             composer,
             key_input,
+            key_sent: String::new(),
+            api_base_error: None,
             agent_model_input,
             api_base_input,
             api_model_input,
@@ -133,13 +138,19 @@ impl ChatUi {
     }
 }
 
-/// Starts the 33 ms chat timer: an atomic compare when nothing changed.
+/// Starts the 33 ms chat timer: an atomic compare when nothing changed. Slower while the window is hidden.
 pub fn start_sync(cx: &mut Context<HeftApp>) -> Task<()> {
     cx.spawn(async move |this: WeakEntity<HeftApp>, cx: &mut AsyncApp| {
+        let mut hidden = false;
         loop {
-            cx.background_executor().timer(Duration::from_millis(33)).await;
-            if this.update(cx, |this, cx| this.chat_sync(false, cx)).is_err() {
-                break;
+            cx.background_executor().timer(Duration::from_millis(if hidden { 250 } else { 33 })).await;
+            let synced = this.update(cx, |this, cx| {
+                this.chat_sync(false, cx);
+                this.hidden
+            });
+            match synced {
+                Ok(h) => hidden = h,
+                Err(_) => break,
             }
         }
     })
@@ -165,11 +176,33 @@ impl HeftApp {
             || old.harnesses != snap.harnesses || old.detecting != snap.detecting || old.api != snap.api
             || old.claude_model != snap.claude_model || old.codex_model != snap.codex_model
             || old.refreshing != snap.refreshing || old.api_models.len() != snap.api_models.len()
+            || old.waiting != snap.waiting || old.notice != snap.notice || old.not_saved != snap.not_saved || old.key_error != snap.key_error
         {
             touch |= P_AI;
         }
         if old.chats.iter().map(|c| (&c.id, &c.title)).ne(snap.chats.iter().map(|c| (&c.id, &c.title))) {
             touch |= P_AI;
+        }
+        if old.keys_saved != snap.keys_saved {
+            self.clear_sent_key(cx);
+        }
+        // "Analyse this disk" in the findings panel turned out to need a key.
+        let no_key = |c: &ChatState| matches!(c.items.last().map(|i| &i.kind), Some(ItemKind::Error { text, .. }) if text == heft_ai::KEY_MISSING);
+        if no_key(&snap) && !no_key(&old) && !self.ai.chat && snap.needs_key() {
+            self.chat_sheet(Sheet::Settings, cx);
+        }
+        // Another conversation: its items count from 1 again, nothing kept by item id may stay.
+        let shown = self.ai.cu.sigs.len();
+        let other = snap.epoch != self.ai.cu.epoch;
+        if other {
+            let cu = &mut self.ai.cu;
+            cu.epoch = snap.epoch;
+            cu.texts.clear();
+            cu.images.clear();
+            cu.open_lines.clear();
+            cu.open_blocks.clear();
+            cu.open_errors.clear();
+            cu.sigs.clear();
         }
         // Streamed text goes straight into its text view.
         for it in &snap.items {
@@ -190,20 +223,17 @@ impl HeftApp {
                 }
             }
         }
-        if snap.epoch != self.ai.cu.epoch {
-            self.ai.cu.epoch = snap.epoch;
-            let live: HashSet<u64> = snap.items.iter().map(|i| i.id).collect();
-            self.ai.cu.texts.retain(|id, _| live.contains(id));
-            self.ai.cu.images.clear();
-        }
         let rows = build_rows(&snap, &self.ai.cu);
         let sigs: Vec<u64> = rows.iter().map(Row::sig).collect();
         let first = self.ai.cu.sigs.iter().zip(&sigs).position(|(a, b)| a != b).unwrap_or(self.ai.cu.sigs.len().min(sigs.len()));
-        let (old_n, new_n) = (self.ai.cu.sigs.len(), sigs.len());
+        let (old_n, new_n) = (shown, sigs.len());
         self.ai.cu.rows = rows;
         if first < old_n || new_n != old_n {
             self.ai.cu.scroller.update(cx, |s, cx| {
                 s.splice(first..old_n, new_n - first, cx);
+                if other {
+                    s.scroll_to_end(cx);
+                }
             });
             touch |= P_AI;
         }
@@ -222,14 +252,20 @@ impl HeftApp {
 
     pub fn ai_close_chat(&mut self, cx: &mut Context<Self>) {
         self.ai.chat = false;
-        self.touch(P_AI, cx);
+        // `chat_sheet` toggles: what was open here must not close the one asked for from the findings.
+        self.ai.cu.sheet = Sheet::None;
+        self.touch(P_ROOT | P_AI, cx);
     }
 
     pub fn chat_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
         self.ai.chat = true;
         self.ai.cu.sheet = if self.ai.cu.sheet == sheet { Sheet::None } else { sheet };
         self.ai.cu.rename = None;
-        self.touch(P_AI, cx);
+        if self.ai.cu.sheet == Sheet::Settings {
+            // An agent may have been installed or signed in since the last look.
+            self.ai.hub.check_agents();
+        }
+        self.touch(P_ROOT | P_AI, cx);
     }
 
     /// Enter in the composer, or the send button.
@@ -245,12 +281,41 @@ impl HeftApp {
 
     pub fn chat_save_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.ai.cu.key_input.read(cx).value().trim().to_string();
-        if key.is_empty() {
+        let api = &self.ai.cu.snap.api;
+        let (own, no_base) = (api.provider == heft_ai::ApiProvider::Custom, api.base().is_empty());
+        if own && !self.ai.cu.api_base_input.read(cx).value().trim().is_empty() {
+            // An address typed without Enter belongs to this Save.
+            self.chat_save_api(window, cx);
+            if self.ai.cu.api_base_error.is_some() {
+                return;
+            }
+        } else if key.is_empty() {
+            // Only a server of the person's own may need no key.
+            if !own {
+                return;
+            }
+            if no_base {
+                self.ai.cu.api_base_error = Some("settings-api-base-missing");
+                self.touch(P_AI, cx);
+                return;
+            }
+        }
+        self.ai.hub.set_key(&key);
+        self.ai.cu.key_sent = key;
+        self.touch(P_AI, cx);
+    }
+
+    /// The key is saved: empty its field, unless something else was typed since.
+    fn clear_sent_key(&mut self, cx: &mut Context<Self>) {
+        let (input, sent) = (self.ai.cu.key_input.clone(), std::mem::take(&mut self.ai.cu.key_sent));
+        if sent.is_empty() || input.read(cx).value().trim() != sent {
             return;
         }
-        self.ai.cu.key_input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.ai.hub.set_key(&key);
-        self.touch(P_AI, cx);
+        if let Some(win) = cx.windows().into_iter().next() {
+            cx.defer(move |cx| {
+                let _ = win.update(cx, |_, window, cx| input.update(cx, |s, cx| s.set_value("", window, cx)));
+            });
+        }
     }
 
     pub fn chat_toggle(&mut self, which: u8, id: u64, cx: &mut Context<Self>) {
@@ -380,6 +445,9 @@ impl HeftApp {
             .flex_1()
             .min_h_0()
             .child(div().flex_1().min_h_0().child(list))
+            .children(snap.notice.iter().chain(&snap.not_saved).map(|text| {
+                div().flex_none().mx(px(10.)).mt(px(6.)).px(px(10.)).py(px(6.)).rounded(px(8.)).bg(p.warn_bg).text_size(px(12.)).text_color(p.warn).child(text.clone())
+            }))
             .children(self.render_queue(&snap, p, cx))
             .child(self.render_composer(&snap, p, cx))
             .into_any_element()
@@ -425,132 +493,5 @@ impl HeftApp {
                 this.ai.hub.ask(t("ask-what-folder"), sel.as_deref());
             })));
         el
-    }
-
-    fn render_queue(&mut self, snap: &ChatState, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
-        if snap.queue.is_empty() {
-            return None;
-        }
-        let held = snap.queue_held || !snap.working;
-        let mut el = v_flex().flex_none().px(px(10.)).pt(px(6.)).gap(px(6.));
-        el = el.child(
-            h_flex()
-                .gap(px(6.))
-                .px(px(4.))
-                .text_size(px(11.5))
-                .text_color(p.text3)
-                .child(Icon::new(Ico::Clock).size_3())
-                .child(div().flex_1().child(t(if held { "chat-queue-held" } else { "chat-queue-waiting" })))
-                .when(held, |d| {
-                    d.child(
-                        Button::new("queue-send").xsmall().primary().label(t("chat-send")).on_click(cx.listener(|this, _, _, cx| {
-                            this.ai.hub.send_queue();
-                            this.touch(P_AI, cx);
-                        })),
-                    )
-                }),
-        );
-        for q in &snap.queue {
-            let id = q.id;
-            let accent = p.accent;
-            el = el.child(
-                h_flex()
-                    .px(px(10.))
-                    .py(px(6.))
-                    .gap_2()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_dashed()
-                    .border_color(p.border)
-                    .text_size(px(12.5))
-                    .child(div().flex_1().min_w_0().line_clamp(3).child(q.text.clone()))
-                    // Only the engine takes a message mid-turn; an agent gets it after.
-                    .when(snap.working && snap.via == Some(heft_ai::Via::Engine), |d| {
-                        d.child(
-                            h_flex()
-                                .id(("q-now", id as usize))
-                                .flex_none()
-                                .gap(px(3.))
-                                .text_color(accent)
-                                .font_weight(FontWeight::MEDIUM)
-                                .cursor_pointer()
-                                .child(Icon::new(Ico::ArrowUp).size_3p5())
-                                .child(t("chat-queue-now"))
-                                .tooltip(|window, cx| Tooltip::new(t("chat-queue-now-tip")).build(window, cx))
-                                .on_click(cx.listener(move |this, _, _, _| this.ai.hub.steer(id))),
-                        )
-                    })
-                    .child(
-                        div()
-                            .id(("q-x", id as usize))
-                            .flex_none()
-                            .cursor_pointer()
-                            .child(Icon::new(Ico::X).size_3p5().text_color(p.text3))
-                            .on_click(cx.listener(move |this, _, _, _| this.ai.hub.unqueue(id))),
-                    ),
-            );
-        }
-        Some(el)
-    }
-
-    fn render_composer(&mut self, snap: &ChatState, p: &Pal, cx: &mut Context<Self>) -> Div {
-        let working = snap.working;
-        let want = (working, heft_i18n::generation());
-        if self.ai.cu.placeholder_for != want {
-            // The placeholder says where a message goes; changed after this frame, with the window.
-            self.ai.cu.placeholder_for = want;
-            let ph = if working { t("chat-placeholder-queue") } else { t("chat-placeholder") };
-            let composer = self.ai.cu.composer.clone();
-            if let Some(win) = cx.windows().into_iter().next() {
-                cx.defer(move |cx| {
-                    let _ = win.update(cx, |_, window, cx| composer.update(cx, |s, cx| s.set_placeholder(ph, window, cx)));
-                });
-            }
-        }
-        let (bg, fg) = (p.text, p.card);
-        let action = if working {
-            div()
-                .id("chat-stop")
-                .size(px(30.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_2()
-                .border_color(p.text)
-                .cursor_pointer()
-                .child(div().size(px(9.)).rounded(px(2.)).bg(p.text))
-                .tooltip(|window, cx| Tooltip::new(t("ai-stop")).build(window, cx))
-                .on_click(cx.listener(|this, _, _, _| this.ai.hub.stop()))
-        } else {
-            div()
-                .id("chat-send")
-                .size(px(30.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(bg)
-                .cursor_pointer()
-                .child(Icon::new(Ico::ArrowUp).size_4().text_color(fg))
-                .tooltip(|window, cx| Tooltip::new(t("chat-send-tip")).build(window, cx))
-                .on_click(cx.listener(|this, _, window, cx| this.chat_send(window, cx)))
-        };
-        h_flex()
-            .flex_none()
-            .m(px(10.))
-            .pl(px(4.))
-            .pr(px(6.))
-            .py(px(4.))
-            .gap_1()
-            .items_end()
-            .rounded(px(12.))
-            .bg(p.control)
-            .border_1()
-            .border_color(p.border)
-            .child(div().flex_1().min_w_0().child(Textarea::new(&self.ai.cu.composer).appearance(false).text_size(px(13.))))
-            .child(div().pb(px(2.)).child(action))
     }
 }

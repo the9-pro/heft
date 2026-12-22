@@ -176,6 +176,10 @@ pub fn apply(cx: &mut App) {
         k.title_bar_border = p.bg;
         k.list_hover = p.hover;
         k.list_active = p.selected;
+        // Tables in the assistant's answers.
+        k.table_head = p.control;
+        k.table_head_foreground = p.text2;
+        k.table_hover = p.hover;
         k.selection = p.accent.opacity(0.35);
         k.caret = p.text;
         k.warning = p.warn;

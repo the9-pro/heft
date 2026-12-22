@@ -10,10 +10,60 @@ mod imp;
 #[path = "platform/unix.rs"]
 mod imp;
 #[cfg(windows)]
+#[path = "platform/names.rs"]
+pub(crate) mod names;
+#[cfg(windows)]
 #[path = "platform/shell_menu.rs"]
 mod shell_menu;
 
+/// Why Heft did not even try an operation (or, for `MacTrash`, what macOS
+/// said). Travels inside the `io::Error`, see [`refusal`]; the app has its own
+/// words for each, the texts here are for logs.
 #[derive(Clone, Debug)]
+pub enum Refusal {
+    /// The Recycle Bin cannot take an item with this name; deleting it permanently works.
+    BinName,
+    /// Explorer and other programs would open another item, or none, by this name.
+    ShellName,
+    /// The name on disk cannot be told apart from another one, or cannot be written in a path.
+    Unclear,
+    /// Another disk is mounted at this folder, inside the one to be removed or the same.
+    Mount(PathBuf),
+    /// Moving to the macOS Trash failed.
+    MacTrash(String),
+    /// The elevated helper removes neither a whole drive nor the folders Windows, its programs and
+    /// the user profiles are in.
+    Protected,
+    /// The program file was replaced by an update while this process runs.
+    Replaced,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Refusal::BinName => f.write_str("the Recycle Bin cannot take an item with this name"),
+            Refusal::ShellName => f.write_str("other programs cannot open an item with this name"),
+            Refusal::Unclear => f.write_str("the name on disk is not one a path can hold"),
+            Refusal::Mount(p) => write!(f, "another disk is mounted at {}", p.display()),
+            Refusal::MacTrash(e) => f.write_str(e),
+            Refusal::Protected => f.write_str("never removed with administrator rights"),
+            Refusal::Replaced => f.write_str("the program was updated and has to be restarted"),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+pub(crate) fn refuse(why: Refusal) -> io::Error {
+    io::Error::other(why)
+}
+
+/// The refusal inside an error of this module or of `elevate`.
+pub fn refusal(e: &io::Error) -> Option<&Refusal> {
+    e.get_ref()?.downcast_ref()
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Volume {
     /// Display name: volume label, or the mount point when there is none.
     pub name: String,
@@ -26,20 +76,62 @@ pub struct Volume {
     pub removable: bool,
 }
 
+/// A drive as the system lists it, before the drive itself is asked anything.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drive {
+    pub mount_point: PathBuf,
+    /// A network drive: it may take long to answer, or never do.
+    pub network: bool,
+    pub removable: bool,
+    /// Known already where listing says it all (macOS); else ask [`volume`].
+    pub volume: Option<Volume>,
+}
+
 /// The real, absolute form of a path as scan roots and tree paths use it: links resolved, letters
-/// in their on-disk case, no `\\?\` prefix (UNC paths keep theirs). `None` when it does not exist.
+/// in their on-disk case, no `\\?\` prefix unless the name needs it. `None` when it does not exist.
 pub fn real_path(p: &Path) -> Option<PathBuf> {
-    let p = std::fs::canonicalize(p).ok()?;
-    let s = p.to_string_lossy();
-    Some(match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
-        _ => p,
-    })
+    #[cfg(windows)]
+    return names::real(p);
+    #[cfg(not(windows))]
+    std::fs::canonicalize(p).ok()
+}
+
+/// What the disk says about the very item a tree path names, links not followed.
+pub fn stat(path: &Path) -> io::Result<std::fs::Metadata> {
+    #[cfg(windows)]
+    return std::fs::symlink_metadata(names::exact(path)?);
+    #[cfg(not(windows))]
+    std::fs::symlink_metadata(path)
+}
+
+/// True when the item is certainly no longer there: the disk says so, and the
+/// folder it was in still answers (an unplugged drive or a lost share does not).
+pub fn gone(path: &Path) -> bool {
+    stat(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) && path.parent().is_some_and(|p| stat(p).is_ok())
+}
+
+/// The drives a user would want to scan, at once: no drive is asked anything
+/// that could block.
+pub fn drives() -> Vec<Drive> {
+    imp::drives()
+}
+
+/// Name, file system and space of one drive; `None` when it does not answer
+/// or holds no medium. Blocks for as long as the drive takes.
+pub fn volume(mount_point: &Path) -> Option<Volume> {
+    imp::volume(mount_point)
+}
+
+/// Call at start: a drive without a medium answers with an error instead of a
+/// system message box.
+pub fn no_drive_prompts() {
+    #[cfg(windows)]
+    imp::no_drive_prompts();
 }
 
 /// Mounted volumes a user would want to scan (no pseudo filesystems).
 pub fn volumes() -> Vec<Volume> {
-    imp::volumes()
+    drives().into_iter().filter_map(|d| d.volume.or_else(|| volume(&d.mount_point))).collect()
 }
 
 /// Total and free (available to the user) bytes of the volume that holds `path`.
@@ -63,32 +155,31 @@ pub fn open(path: &Path) -> io::Result<()> {
     imp::open(path)
 }
 
-/// Move to the Recycle Bin / Trash.
+/// Move to the Recycle Bin / Trash. Never through the elevated helper: when
+/// [`needs_admin`] says so, ask the user and call `elevate::delete`.
 pub fn trash(path: &Path) -> io::Result<()> {
-    // core-elevate hook: on failure the elevated helper tries, when one is connected.
-    trash::delete(path).map_err(io::Error::other).or_else(|e| crate::elevate::retry_delete(path, true, e))
+    imp::trash(path)
 }
 
-/// Delete permanently (file, or directory with its contents).
+/// Delete permanently (file, or directory with its contents). As for `trash`,
+/// nothing is retried with administrator rights here.
 pub fn delete_permanently(path: &Path) -> io::Result<()> {
-    // core-elevate hook: on failure the elevated helper tries, when one is connected.
-    delete_local(path).or_else(|e| crate::elevate::retry_delete(path, false, e))
+    imp::delete(path)
 }
 
-fn delete_local(path: &Path) -> io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        return std::fs::remove_dir_all(path);
-    }
-    // Junctions and directory symlinks: remove only the link, which needs RemoveDirectory on Windows.
+/// A removal failed for lack of rights, so an administrator could do it.
+pub fn needs_admin(e: &io::Error) -> bool {
+    // ERROR_ACCESS_DENIED, ERROR_ELEVATION_REQUIRED.
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 740))
+}
+
+/// A command of the native menu (delete, paste) is still at work in this
+/// process, which must not end before it.
+pub fn shell_busy() -> bool {
     #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x10 != 0 {
-            return std::fs::remove_dir(path);
-        }
-    }
-    std::fs::remove_file(path)
+    return shell_menu::busy();
+    #[cfg(not(windows))]
+    false
 }
 
 /// True when the process runs elevated (Administrator / root).
@@ -121,7 +212,9 @@ pub enum ShellMenuResult {
     /// A native shell verb was chosen and has been invoked (the item may be gone or renamed now).
     Shell,
     Cancelled,
-    /// No native menu on this platform or for this path: show your own menu.
+    /// No native menu for this path (gone, protected, or a name the shell cannot address).
+    Failed,
+    /// No native menu on this platform: show your own menu.
     Unsupported,
 }
 

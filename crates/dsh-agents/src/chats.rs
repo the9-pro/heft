@@ -7,7 +7,7 @@ use crate::backend::Via;
 use crate::store;
 use dsh_qjs::Event;
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 fn dir(app: &App) -> PathBuf {
@@ -23,8 +23,13 @@ fn file(app: &App, id: &str, ext: &str) -> Option<PathBuf> {
 pub fn append(app: &App, id: &str, via: Via, events: &[Event]) {
     let Some(p) = file(app, id, "jsonl") else { return };
     let mut buf = Vec::new();
-    if !p.exists() {
-        let _ = writeln!(buf, "{}", json!({ "via": via }));
+    match last_byte(&p) {
+        None => {
+            let _ = writeln!(buf, "{}", json!({ "via": via }));
+        }
+        // The app died in the middle of a line: only that line is lost.
+        Some(b) if b != b'\n' => buf.push(b'\n'),
+        Some(_) => {}
     }
     for e in events {
         if let Ok(s) = serde_json::to_string(e) {
@@ -32,6 +37,32 @@ pub fn append(app: &App, id: &str, via: Via, events: &[Event]) {
         }
     }
     let _ = store::append(app, &p, &buf);
+}
+
+/// None: no file, or an empty one.
+fn last_byte(p: &std::path::Path) -> Option<u8> {
+    let mut f = std::fs::File::open(p).ok()?;
+    f.seek(SeekFrom::End(-1)).ok()?;
+    let mut b = [0u8; 1];
+    f.read_exact(&mut b).ok()?;
+    Some(b[0])
+}
+
+/// The conversation goes on under another session id: the agent lost the old one (`session_lost`).
+pub fn change_id(app: &App, from: &str, to: &str) {
+    for ext in ["jsonl", "title"] {
+        if let (Some(a), Some(b)) = (file(app, from, ext), file(app, to, ext))
+            && !b.exists()
+        {
+            let _ = store::carry(app, &a, &b);
+        }
+    }
+}
+
+/// An agent's error saying it no longer has the session it was asked to resume.
+pub fn session_lost(error: &str) -> bool {
+    // Claude Code; Codex.
+    error.contains("No conversation found") || error.contains("no rollout found")
 }
 
 fn via_of(first: &str) -> Option<Via> {

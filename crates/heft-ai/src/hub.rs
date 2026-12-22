@@ -2,11 +2,12 @@
 //! the scan in use, the channel to the engine driver and what the run looks like.
 
 use crate::engine::{Cmd, Msg};
-use crate::tools::common::{resolve, sort_by_size, sum_allocated};
+use crate::tools::common::resolve;
 use crate::{AiState, AiStatus, ChatState, EngineState, Host, Phase, Suggestion, Via};
 use heft_core::Tree;
-use parking_lot::{Mutex, RwLock};
-use std::path::PathBuf;
+use parking_lot::{Mutex, RwLock, RwLockReadGuard};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -23,6 +24,8 @@ pub struct Run {
     pub model_status: String,
     pub steps: u32,
     pub error: Option<String>,
+    /// The scan root the last turn started on (`None`: there was no scan): its findings are about that one.
+    pub root: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -43,6 +46,8 @@ pub struct Inner {
     pub driver: Mutex<Option<Sender<Msg>>>,
     pub run: Mutex<Run>,
     pub sql: crate::tools::sql::SqlCache,
+    /// `resum` requests its thread has not answered yet.
+    resum: AtomicU64,
 }
 
 impl Inner {
@@ -58,6 +63,7 @@ impl Inner {
             driver: Mutex::new(None),
             run: Mutex::new(Run::default()),
             sql: Default::default(),
+            resum: AtomicU64::new(0),
         }
     }
 
@@ -83,19 +89,35 @@ impl Inner {
     }
 
     pub fn edit<R>(&self, f: impl FnOnce(&mut AiState) -> R) -> R {
-        let r = f(&mut self.state.write());
+        let r = Self::edit_in(&mut self.state.write(), f);
         self.bump();
         r
     }
 
+    fn edit_in<R>(s: &mut AiState, f: impl FnOnce(&mut AiState) -> R) -> R {
+        let r = f(s);
+        s.retotal();
+        r
+    }
+
+    /// An edit by the model's tools: refused once another folder is open than the one the turn is
+    /// about. `show_scan` changes the root before it clears the findings, so under the state lock
+    /// this either sees the new root or is cleared right after.
+    pub fn model_edit<R>(&self, f: impl FnOnce(&mut AiState) -> R) -> Result<R, String> {
+        let mut st = self.state.write();
+        let turn = self.run.lock().root.clone();
+        if turn.is_some() && turn != self.scan.read().root {
+            return Err("The person opened another folder in Heft: this turn is about the previous one and cannot change the findings any more. Stop here.".into());
+        }
+        let r = Self::edit_in(&mut st, f);
+        drop(st);
+        self.bump();
+        Ok(r)
+    }
+
     /// Forget all suggestions, highlights, tips and the summary.
     pub fn clear(&self) {
-        self.edit(|s| {
-            s.suggestions.clear();
-            s.highlights.clear();
-            s.tips.clear();
-            s.summary.clear();
-        });
+        self.edit(AiState::clear);
     }
 
     /// Change the conversation (copy on write: snapshots held by the UI stay as they were).
@@ -118,45 +140,116 @@ impl Inner {
         s.tree.clone().map(|t| (t, s.finished))
     }
 
-    pub fn set_scan(&self, tree: Option<Arc<RwLock<Tree>>>, finished: bool) {
+    /// `show_scan` for callers off the UI thread: asks the tree for its root.
+    pub fn set_scan(self: &Arc<Self>, tree: Option<Arc<RwLock<Tree>>>, finished: bool) {
         let root = tree.as_ref().map(|t| t.read().root_path().to_path_buf());
+        self.show_scan(root, tree, finished);
+    }
+
+    /// `root` is the root path of `tree`. Never waits for the tree: sums are taken on a thread.
+    pub fn show_scan(self: &Arc<Self>, root: Option<PathBuf>, tree: Option<Arc<RwLock<Tree>>>, finished: bool) {
         let changed_root = {
             let mut s = self.scan.write();
             let changed = s.root != root;
-            *s = ScanRef { tree: tree.clone(), finished, root };
+            *s = ScanRef { tree, finished, root };
             changed
         };
         if changed_root {
             self.clear();
-        } else if finished {
-            self.recompute_bytes();
-        }
-        if finished {
-            crate::tools::sql::invalidate(self);
-        }
-        self.bump();
-    }
-
-    /// Re-sum `bytes` of suggestions and summary lines from the current tree.
-    pub fn recompute_bytes(&self) {
-        let Some((tree, _)) = self.tree() else { return };
-        let t = tree.read();
-        let mut st = self.state.write();
-        for s in &mut st.suggestions {
-            sort_by_size(&t, &mut s.paths);
-            s.bytes = sum_allocated(&t, &s.paths);
-        }
-        for l in &mut st.summary {
-            if let Some(p) = &l.path {
-                l.bytes = resolve(&t, &p.to_string_lossy()).map(|id| t.get(id).allocated).unwrap_or(0);
+            // The turn is about the previous folder. (With no scan before it is about none.)
+            let r = self.run.lock();
+            if r.working && r.root.is_some() {
+                self.send(Cmd::Stop);
             }
         }
-        drop(st);
+        crate::tools::sql::invalidate(self);
+        if finished {
+            self.resum();
+        }
         self.bump();
     }
 
-    pub fn paths_removed(&self, removed: &[PathBuf]) {
-        let gone = |p: &PathBuf| removed.iter().any(|r| p.starts_with(r));
+    /// Sum the findings again from the current finished tree, on a thread: it looks up every flagged
+    /// path by name. One thread at a time; requests made meanwhile are answered by another round.
+    pub fn resum(self: &Arc<Self>) {
+        if self.resum.fetch_add(1, Ordering::AcqRel) > 0 {
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let mut seen = me.resum.load(Ordering::Acquire);
+            loop {
+                let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.resum_now()));
+                match me.resum.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Acquire) {
+                    Err(newer) if ok.is_ok() => seen = newer,
+                    Err(_) => return me.resum.store(0, Ordering::Release),
+                    Ok(_) => return,
+                }
+            }
+        });
+    }
+
+    fn resum_now(&self) {
+        let Some((tree, true)) = self.tree() else { return };
+        let (paths, old) = {
+            let st = self.state.read();
+            let mut paths: HashSet<PathBuf> = st.suggestions.iter().flat_map(|s| s.paths.iter().cloned()).collect();
+            paths.extend(st.summary.iter().filter_map(|l| l.path.clone()));
+            (paths, st.sizes.clone())
+        };
+        let mut sizes: HashMap<PathBuf, u64> = HashMap::with_capacity(paths.len());
+        {
+            let mut t = tree.read();
+            for (i, p) in paths.iter().enumerate() {
+                if i % 64 == 63 {
+                    // A writer waiting here would turn away every other reader, the window included.
+                    RwLockReadGuard::bump(&mut t);
+                }
+                match resolve(&t, &p.to_string_lossy()) {
+                    Some(id) => {
+                        sizes.insert(p.clone(), t.get(id).allocated);
+                    }
+                    // Not readable now: what is known of it stays.
+                    None if unread(&t, p) => {
+                        if let Some(&b) = old.get(p) {
+                            sizes.insert(p.clone(), b);
+                        }
+                    }
+                    None => {
+                        sizes.insert(p.clone(), 0);
+                    }
+                }
+            }
+        }
+        // Another tree meanwhile: its own request follows.
+        if self.scan.read().tree.as_ref().is_none_or(|t| !Arc::ptr_eq(t, &tree)) {
+            return;
+        }
+        self.edit(|st| {
+            for s in &mut st.suggestions {
+                // A path not measured (unreadable, or flagged since) leaves the card's sum alone.
+                if s.paths.iter().all(|p| sizes.contains_key(p)) {
+                    s.paths.sort_by_key(|p| std::cmp::Reverse(sizes[p]));
+                    s.bytes = crate::totals::union(&s.paths, &sizes);
+                }
+            }
+            for l in &mut st.summary {
+                if let Some(&b) = l.path.as_ref().and_then(|p| sizes.get(p)) {
+                    l.bytes = b;
+                }
+            }
+            // Keep what was flagged while this ran.
+            for (p, &b) in st.sizes.iter().filter(|(p, _)| !paths.contains(*p)) {
+                sizes.insert(p.clone(), b);
+            }
+            st.sizes = Arc::new(sizes);
+        });
+    }
+
+    /// The person removed these: findings about them or about anything inside go at once.
+    pub fn paths_removed(self: &Arc<Self>, removed: &[PathBuf]) {
+        let removed: HashSet<&Path> = removed.iter().map(PathBuf::as_path).collect();
+        let gone = |p: &PathBuf| p.ancestors().any(|a| removed.contains(a));
         self.edit(|s| {
             for sg in &mut s.suggestions {
                 sg.paths.retain(|p| !gone(p));
@@ -166,7 +259,7 @@ impl Inner {
             s.summary.retain(|l| !l.path.as_ref().is_some_and(gone));
             s.tips.retain(|t| !t.path.as_ref().is_some_and(gone));
         });
-        self.recompute_bytes();
+        self.resum();
     }
 
     pub fn set_model_status(&self, text: &str) {
@@ -187,6 +280,15 @@ impl Inner {
             self.bump();
         }
     }
+}
+
+/// `path` is not in the tree because a folder above it could not be read, or is being read again
+/// with administrator rights.
+fn unread(t: &Tree, path: &Path) -> bool {
+    path.ancestors().skip(1).find_map(|a| resolve(t, &a.to_string_lossy())).is_none_or(|id| {
+        let f = t.get(id).flags;
+        f.error || f.pending
+    })
 }
 
 fn compute_status(r: &Run, c: &ChatState) -> AiStatus {
@@ -216,7 +318,11 @@ fn compute_status(r: &Run, c: &ChatState) -> AiStatus {
         return AiStatus { phase: Phase::Error, text: e.clone(), steps: r.steps };
     }
     if c.needs_key() {
-        return AiStatus { phase: Phase::Starting, text: heft_i18n::t("ai-status-nokey").into(), steps: 0 };
+        let text = match c.api.provider {
+            crate::ApiProvider::DeepSeek => heft_i18n::t("ai-status-nokey").to_string(),
+            p => heft_i18n::tf("ai-status-nokey-api", &[("provider", heft_i18n::Arg::Str(crate::trouble::provider_name(p)))]),
+        };
+        return AiStatus { phase: Phase::Starting, text, steps: 0 };
     }
     AiStatus { phase: Phase::Idle, text: String::new(), steps: r.steps }
 }

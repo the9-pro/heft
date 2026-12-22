@@ -63,7 +63,6 @@ mode-size = Kích thước
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = Trên đĩa
 mode-files = Tệp
-mode-percent = Phần trăm
 
 # Tabs above the table.
 tab-tree = Cây
@@ -79,6 +78,9 @@ col-files = Tệp
 col-folders = Thư mục
 # Share of the parent folder, drawn as a bar.
 col-percent = % mục cha
+col-percent-tip-size = Tỷ lệ trong thư mục chứa nó, theo kích thước
+col-percent-tip-allocated = Tỷ lệ trong thư mục chứa nó, theo dung lượng trên đĩa
+col-percent-tip-files = Tỷ lệ trong thư mục chứa nó, theo số tệp
 col-modified = Sửa đổi
 col-path = Đường dẫn
 col-extension = Đuôi tệp
@@ -86,10 +88,15 @@ col-extension = Đuôi tệp
 table-scanning = Đang quét…
 table-unreadable = Không đọc được thư mục này
 table-unreadable-hint = Hãy thử lại với quyền quản trị viên
+table-unreadable-hint-mac = Hãy cho phép Toàn quyền truy cập đĩa trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật, rồi quét lại
 table-no-match = Không có kết quả phù hợp
 table-empty = Thư mục này trống
+table-missing = Không tìm thấy thư mục này
+table-missing-hint = Có thể thư mục đã bị di chuyển hoặc xóa, hoặc ổ đĩa của nó chưa được kết nối
+table-no-findings = Trợ lý chưa đánh dấu mục nào ở đây
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = đang xóa…
+table-shared-file = Tệp này nằm ở nhiều vị trí trên đĩa nhưng chỉ được lưu một lần. Kích thước của nó chỉ được tính ở một vị trí.
 panel-after-scan = Có sẵn khi quét xong
 panel-empty = Không có gì để hiển thị
 
@@ -128,6 +135,7 @@ status-files = Tệp
 status-folders = Thư mục
 status-size = Kích thước
 status-allocated = Trên đĩa
+status-system-volumes = Bản thân macOS còn dùng thêm { $size } cho các tệp khởi động và bộ nhớ. Dung lượng do ảnh chụp nhanh cục bộ chiếm cũng không được tính.
 status-time = Thời gian
 # Scan speed.
 status-rate = { $n } tệp/giây
@@ -135,6 +143,7 @@ elev-waiting = Đang chờ xác nhận quyền quản trị viên…
 elev-queued = Các thư mục được bảo vệ sẽ được đọc khi quét xong
 elev-reading = Đang đọc các thư mục được bảo vệ…
 elev-done = Đã đọc các thư mục được bảo vệ
+elev-partial = Một số thư mục vẫn được bảo vệ
 elev-declined = Quyền quản trị viên bị từ chối
 # Folders the scan was not allowed to read.
 denied-count = { $n } không có quyền truy cập
@@ -173,11 +182,31 @@ remove-trash-ok-mac = Chuyển vào Thùng rác
 remove-delete-ok = Xóa
 remove-cannot-undo = Không thể hoàn tác thao tác này.
 remove-self-warning = Mục này chứa chính Heft. Heft sẽ ngừng hoạt động sau khi xóa.
+remove-shared-note = Một số tệp trong đó cũng được dùng từ các thư mục khác, nên dung lượng giải phóng được có thể ít hơn kích thước của mục.
+remove-last-copy-warning = Theo những gì Heft thấy, sẽ không còn bản sao nào của các mục được đánh dấu.
 remove-nothing = Không có gì để xóa: các đường dẫn này không còn trong kết quả quét
 remove-items = { $n } mục
 # A notification; $error is the system's message, usually in English.
 op-failed = Không thực hiện được: { $error }
 internal-error = Lỗi nội bộ: { $error }. Heft vẫn tiếp tục chạy; chi tiết trong { $log }
+crash-closed = Heft đã phải đóng vì lỗi. Chi tiết nằm trong { $log }
+crash-no-start = Heft không khởi động được: { $error }. Chi tiết nằm trong { $log }
+crash-folder-left-out = Heft đã đóng vì lỗi khi hiển thị { $folder }, nên đã khởi động lại mà không mở thư mục đó. Chi tiết nằm trong { $log }
+mac-menu-about = Giới thiệu Heft
+mac-menu-hide = Ẩn Heft
+mac-menu-hide-others = Ẩn các ứng dụng khác
+mac-menu-show-all = Hiển thị tất cả
+mac-menu-quit = Thoát Heft
+mac-menu-edit = Chỉnh sửa
+mac-menu-undo = Hoàn tác
+mac-menu-redo = Làm lại
+mac-menu-cut = Cắt
+mac-menu-copy = Sao chép
+mac-menu-paste = Dán
+mac-menu-select-all = Chọn tất cả
+mac-menu-window = Cửa sổ
+mac-menu-minimize = Thu nhỏ
+mac-menu-close = Đóng cửa sổ
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -199,6 +228,9 @@ version-tip = Bản dựng { $build } · Giới thiệu và cập nhật
 version-new-tip = Có phiên bản mới: { $version }
 # Small button in the title bar.
 version-restart = Có phiên bản mới: khởi động lại
+version-restarting = Đang khởi động lại…
+version-restart-waiting = Heft sẽ khởi động lại khi việc xóa hoàn tất…
+version-restart-failed = Phiên bản mới không khởi động được: { $error }. Cửa sổ này vẫn hoạt động. Nếu lần sau Heft không mở, hãy tải lại từ trang phát hành.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -214,10 +246,12 @@ upd-check-now = Kiểm tra ngay
 upd-up-to-date = Heft đã là bản mới nhất.
 # $error explains why, often in English (network messages).
 upd-check-failed = Không kiểm tra được cập nhật: { $error }
+upd-check-failing = Lần kiểm tra cập nhật thành công gần nhất: { $ago }. Lần mới nhất đã thất bại: { $error }
 upd-new-version = Có phiên bản mới: { $version }
 # $done and $total are sizes.
 upd-downloading = Đang tải xuống và kiểm tra chữ ký… { $done } / { $total }
 upd-installed = Đã cài phiên bản { $version }
+upd-replaced = Một phiên bản mới hơn đã được cài đặt
 upd-restart-hint = Hãy khởi động lại Heft để chạy bản mới. Thư mục hiện tại sẽ được mở lại.
 upd-restart = Khởi động lại
 upd-failed = Không cài được bản cập nhật
@@ -291,6 +325,7 @@ ai-can-free = Có thể giải phóng
 ai-nothing-yet = Chưa có gì được đánh dấu. Trợ lý xem kết quả quét này và gợi ý những gì có thể xóa an toàn; bản thân nó không bao giờ tự xóa gì.
 # Main button: the standard analysis.
 ai-analyze = Phân tích ổ đĩa này
+ai-analyze-via = Hoạt động qua { $via }. Tên thư mục và tệp mà nó đọc sẽ được gửi đến đó.
 # Under the big number of what can be freed.
 ai-safe-and-probably = an toàn và khá an toàn
 ai-what-takes = Cái gì đang chiếm dung lượng
@@ -301,13 +336,19 @@ ai-trash-selected-mac = Chuyển vào Thùng rác…
 ai-card-folders = { $n } thư mục
 ai-card-after = sau khi xóa:
 ai-card-more = + { $n } mục nhỏ hơn
+ai-card-read-more = Xem thêm
+ai-card-less = Thu gọn
 ai-card-show = Hiện
 ai-card-ask = Hỏi trợ lý
 ai-card-hide = Ẩn
+ai-group-hidden = Đã ẩn
+ai-card-restore = Hiện lại
 # Status texts.
 ai-status-offline = trợ lý không khả dụng
 ai-status-starting = đang khởi động trợ lý
 ai-status-nokey = hãy thêm khóa API DeepSeek trong cài đặt trợ lý
+ai-status-nokey-api = hãy thêm khóa { $provider } trong cài đặt trợ lý
+ai-waiting = Sẽ bắt đầu ngay khi trợ lý sẵn sàng
 ai-status-failed = không nhận được câu trả lời
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -332,6 +373,7 @@ chat-opening = Đang mở cuộc trò chuyện…
 chat-intro-title = Tôi có thể giúp gì cho bạn?
 chat-intro-body = Trợ lý xem được kết quả quét này: dung lượng thư mục, loại và tuổi của tệp. Nó chỉ đưa ra khuyến nghị; việc xóa luôn do bạn tự thực hiện.
 chat-queue-held = Đang chờ, chưa gửi: câu trả lời đã bị dừng
+chat-queue-unsent = Đang chờ, chưa gửi
 chat-queue-waiting = Đang chờ: sẽ gửi sau khi có câu trả lời
 chat-send = Gửi
 # Small button: put the queued message into the running answer.
@@ -343,6 +385,10 @@ chat-stopped = Đã dừng
 chat-compacting = Đang rút gọn bộ nhớ cuộc trò chuyện…
 chat-compacted = Đã rút gọn bộ nhớ cuộc trò chuyện
 chat-compact-failed = Không rút gọn được bộ nhớ cuộc trò chuyện
+chat-not-saved = Chưa được lưu ({ $error }). Heft vẫn đang thử lại. Nếu đóng ngay bây giờ, cuộc trò chuyện này hoặc khóa mới có thể bị mất.
+chat-open-failed = Không mở được cuộc trò chuyện này: { $error }
+chat-open-elsewhere = Cuộc trò chuyện này đang mở trong một cửa sổ Heft khác. Hãy tiếp tục ở đó.
+chat-changed-elsewhere = Cuộc trò chuyện này đã được tiếp tục trong một cửa sổ Heft khác. Hãy khởi động lại Heft để mở nó ở đây.
 # Labels in the developer details of a tool call.
 chat-tool = Công cụ
 chat-request = Yêu cầu
@@ -360,6 +406,19 @@ err-other-body = Trợ lý không thể hoàn tất câu trả lời này.
 err-retry = Thử lại
 err-details = Chi tiết cho nhà phát triển
 err-hide-details = Ẩn chi tiết
+err-provider-any = nhà cung cấp AI
+err-nokey-title-api = Trợ lý cần khóa { $provider }
+err-key-refused-title = { $provider } không chấp nhận khóa
+err-key-refused-body = Hãy dán đúng khóa vào cài đặt trợ lý.
+err-balance-title = { $provider }: tài khoản đã hết tiền
+err-balance-body = Hãy nạp tiền vào tài khoản trên trang web của nhà cung cấp, rồi thử lại.
+err-balance-action = Nạp tiền
+err-limit-title = { $who } hiện không trả lời được
+err-limit-body = Đã hết hạn mức hoặc dịch vụ đang bận. Hãy đợi một lát rồi thử lại.
+err-network-title-api = Không kết nối được với { $provider }
+err-signin-title = { $agent } cần bạn đăng nhập lại
+err-signin-body = Hãy mở { $agent }, đăng nhập, rồi thử lại.
+err-agent-title = { $agent } không trả lời được
 
 ## The assistant: list of chats and settings
 
@@ -383,6 +442,13 @@ settings-key-ok = Khóa hợp lệ.
 settings-key-ok-balance = Khóa hợp lệ. Số dư: { $balance }
 settings-key-rejected = DeepSeek không chấp nhận khóa này. Hãy xóa khóa và dán khóa đúng.
 settings-key-offline = Không kết nối được với DeepSeek để kiểm tra khóa; khóa đã được lưu.
+settings-key-no-balance = Khóa hoạt động nhưng tài khoản đã hết tiền ({ $balance }). Hãy nạp tiền, nếu không các câu hỏi sẽ thất bại.
+settings-key-not-stored = Không lưu được khóa: { $error }
+settings-key-unreadable = Không đọc được khóa đã lưu trước đó. Hãy dán lại.
+settings-key-change-lost = Thay đổi cuối cùng đối với khóa API chưa được lưu ({ $error }) và sẽ mất khi Heft đóng. Hãy mở cài đặt trợ lý, xóa khóa rồi nhập lại. Nếu macOS hỏi quyền truy cập Chuỗi khóa, hãy cho phép.
+settings-key-none = Hoạt động không cần khóa
+settings-key-optional = Để trống nếu máy chủ không cần khóa.
+settings-engine-failed = Phần này của trợ lý không khởi động được nên hiện chưa thể dùng khóa. Hãy khởi động lại Heft để thử lại. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Lấy khóa tại platform.deepseek.com
 settings-model = Mô hình
@@ -476,8 +542,13 @@ detect-old-downloads-title = Trình cài đặt và ảnh đĩa cũ trong Downlo
 detect-old-downloads-consequence = hãy tải lại nếu bạn cần cài đặt lại
 detect-big-old-title = Tệp lớn không được động đến hơn một năm
 detect-big-old-consequence = tùy từng tệp: hãy kiểm tra từng tệp một
-detect-duplicates-title = Tệp lớn có vẻ bị trùng lặp
-detect-duplicates-consequence = trùng tên và kích thước ở các thư mục khác nhau; hãy giữ lại một bản (nội dung chưa được so sánh)
+detect-extra-copies-title = Các tệp lớn trông như bản sao thừa
+detect-extra-copies-consequence = mỗi tệp sẽ còn lại một bản; chỉ so sánh tên và kích thước, nên hãy mở tệp ra xem trước khi xóa
+detect-last-copies-consequence = với một số tệp ở đây, Heft không tìm thấy bản nào sẽ còn lại; chỉ so sánh tên và kích thước, nên hãy chắc chắn bạn còn một bản khác trước khi xóa
+detect-old-archives-title = Các tệp nén cũ trong Downloads
+detect-old-archives-consequence = có thể là bản duy nhất của ảnh, bản sao lưu hoặc tài liệu công việc: hãy xem bên trong trước
+detect-win-update-title = Các bản cập nhật Windows đã tải xuống
+detect-win-update-consequence = Windows sẽ tải lại các bản cập nhật mà nó vẫn cần
 detect-recycle-title = Thùng rác
 detect-recycle-title-mac = Thùng rác
 detect-recycle-consequence = không thể khôi phục các tệp đã xóa nữa
@@ -540,6 +611,8 @@ settings-agent-note = Chạy theo gói đăng ký { $agent } của bạn và gi�
 settings-provider = Nhà cung cấp
 settings-provider-custom = Tương thích OpenAI
 settings-api-base = Địa chỉ (base URL), nhấn Enter để lưu
+settings-api-base-bad = Không dùng được địa chỉ này. Hãy bắt đầu bằng https://. Địa chỉ http:// chỉ dùng được cho máy tính này và mạng nội bộ của bạn.
+settings-api-base-missing = Hãy nhập địa chỉ máy chủ trước, ví dụ http://localhost:11434/v1.
 settings-api-model = Mô hình, nhấn Enter để lưu
 settings-api-key = Khóa { $provider }
 settings-api-key-store-win = Được lưu mã hóa cho người dùng Windows này (DPAPI); không bao giờ hiện lại hay gửi đi đâu ngoài { $provider }.
@@ -556,3 +629,51 @@ settings-models-refresh = Làm mới danh sách
 settings-models-refreshing = đang làm mới danh sách…
 settings-models-more = Thêm mô hình: { $n }. Tìm bên dưới (Enter để chọn)
 settings-model-use = Dùng “{ $name }”
+drive-reading = Đang đọc…
+drive-unavailable = Hiện không khả dụng
+opening-folder = Đang mở { $path }…
+elev-failed = Không khởi động được quyền quản trị viên. Hãy thử lại
+elev-restart = Hãy khởi động lại Heft để hoàn tất cập nhật, rồi thử lại
+item-gone = Mục này không còn trên đĩa. Nó đã được gỡ khỏi danh sách
+remove-admin-title = Cần quyền quản trị viên
+remove-admin-trash = Windows không cho Heft xóa mục này nếu không có quyền quản trị viên. Chuyển nó vào Thùng rác với tư cách quản trị viên?
+remove-admin-delete = Windows không cho Heft xóa mục này nếu không có quyền quản trị viên. Xóa vĩnh viễn với tư cách quản trị viên? Không thể hoàn tác thao tác này.
+remove-admin-ok = Xóa với tư cách quản trị viên
+remove-other-disk = Chưa xóa: thư mục này dẫn tới một ổ đĩa khác hoặc một thư mục hệ thống, và mọi thứ trong đó sẽ bị xóa. Heft chưa tính nội dung của nó
+refused-bin-name = Windows không thể đưa mục này vào Thùng rác vì tên của nó hoặc tên của một thư mục chứa nó. Để xóa, hãy nhấp chuột phải vào mục và chọn “Delete permanently”
+refused-shell-name = Windows không mở được mục này: tên của nó, hoặc tên của một thư mục chứa nó, kết thúc bằng dấu chấm hoặc dấu cách, hoặc được hệ thống dành riêng
+refused-unclear-name = tên chứa ký tự mà Windows không xử lý được, hoặc không thể phân biệt với một mục khác ở đây. Chưa có gì bị thay đổi
+refused-mount = một ổ đĩa khác đang được kết nối bên trong thư mục này: { $path }. Hãy ngắt kết nối nó trước, nếu không mọi thứ trên đó sẽ bị xóa
+refused-mac-trash = { $error } Nếu macOS không cho Heft xóa mục này, hãy chuyển nó vào Thùng rác trong Finder
+err-setup-title = Không khởi động được trợ lý
+err-setup-settings = Mở cài đặt
+agent-missing = Không tìm thấy { $agent } trên máy tính này. Hãy cài đặt và đăng nhập rồi thử lại, hoặc chọn tùy chọn khác trong cài đặt.
+agent-signed-out = { $agent } chưa được đăng nhập. Hãy mở { $agent } một lần và đăng nhập, rồi thử lại, hoặc chọn tùy chọn khác trong cài đặt.
+snapshot-lost = không có thư mục
+snapshot-lost-tip = Không đọc được thư mục: ổ đĩa của nó có thể đã bị ngắt kết nối. Hãy kết nối lại và nhấn F5; cho đến lúc đó, kết quả quét gần nhất vẫn được hiển thị.
+remove-size-folder = { $size } trên đĩa, { $n } tệp
+remove-warn-system = Hệ thống và các chương trình của bạn cần thư mục này. Nếu thiếu, chúng có thể ngừng hoạt động.
+remove-warn-system-file = Hệ thống tự quản lý tệp này. Đừng xóa thủ công.
+remove-warn-git = Nơi này chứa lịch sử của một dự án. Công việc chưa được tải lên nơi khác sẽ bị mất.
+remove-warn-browser = Dấu trang, mật khẩu, lịch sử và thông tin đăng nhập của trình duyệt được lưu ở đây.
+remove-warn-installer = Các chương trình đã cài đặt cần nó để sửa chữa, cập nhật hoặc gỡ cài đặt.
+remove-warn-keep = Heft khuyên nên giữ thư mục này: vẫn có thứ cần đến nó.
+remove-binned = Đã chuyển { $size } vào Thùng rác. Dung lượng chỉ được giải phóng khi bạn dọn sạch Thùng rác.
+remove-binned-mac = Đã chuyển { $size } vào Thùng rác. Dung lượng chỉ được giải phóng khi bạn dọn sạch Thùng rác.
+remove-bin-open = Mở Thùng rác
+remove-bin-open-mac = Mở Thùng rác
+remove-bin-refuse = Mục này đã ở trong Thùng rác. Hãy dọn sạch Thùng rác để giải phóng dung lượng.
+remove-bin-refuse-mac = Mục này đã ở trong Thùng rác. Hãy dọn sạch Thùng rác để giải phóng dung lượng.
+ai-bin-hint = Hãy dọn sạch Thùng rác để giải phóng dung lượng này.
+ai-bin-hint-mac = Hãy dọn sạch Thùng rác để giải phóng dung lượng này.
+remove-failed = Chưa xóa: { $n } trong số { $total }
+remove-partial = một số tệp trong đó có thể đã bị xóa ({ $error }). Hãy quét lại để xem còn lại gì.
+remove-at-least = ít nhất { $size }
+remove-uncounted-warning = Heft chưa đếm hết mọi thứ ở đây: sẽ xóa nhiều hơn mức hiển thị.
+refused-protected = đây là cả một ổ đĩa, hoặc chứa Windows, các chương trình đã cài hoặc hồ sơ người dùng. Heft không xóa những thứ này với tư cách quản trị viên. Chưa có gì bị thay đổi
+remove-admin-needed = Số mục cần quyền quản trị viên để xóa: { $n }
+remove-admin-continue = Tiếp tục…
+remove-failed-internal = lỗi nội bộ
+ai-removing = Đang xóa { $n } trên { $total }…
+close-removing = Vẫn đang xóa { $n } mục. Heft sẽ đóng khi xong. Đóng lần nữa để đóng ngay.
+restart-removing = Vẫn đang xóa { $n } mục. Heft sẽ khởi động lại khi xong.

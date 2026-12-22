@@ -66,7 +66,7 @@ pub fn save(app: &App, via: Via, version: &str, models: &[AgentModel]) {
 pub fn fetch(app: &App, h: &Harness) -> Option<Vec<AgentModel>> {
     let list = match h.via {
         Via::Claude => claude(app, h)?,
-        Via::Codex => codex(h)?,
+        Via::Codex => codex(app, h)?,
         Via::Engine => return None,
     };
     (!list.is_empty()).then_some(list)
@@ -75,7 +75,8 @@ pub fn fetch(app: &App, h: &Harness) -> Option<Vec<AgentModel>> {
 fn claude(app: &App, h: &Harness) -> Option<Vec<AgentModel>> {
     let mut c = proc::command(&h.exe);
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources="]);
-    c.current_dir(store::dir(app, "").ok()?).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    crate::claude_auth::apply(app, &mut c);
+    c.current_dir(store::dir(app, "cwd").ok()?).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = c.spawn().ok()?;
     let tree = proc::Tree::adopt(&child);
     let mut stdin = child.stdin.take()?;
@@ -112,9 +113,9 @@ fn claude(app: &App, h: &Harness) -> Option<Vec<AgentModel>> {
     Some(list)
 }
 
-fn codex(h: &Harness) -> Option<Vec<AgentModel>> {
+fn codex(app: &App, h: &Harness) -> Option<Vec<AgentModel>> {
     let mut c = proc::command(&h.exe);
-    c.args(["debug", "models"]);
+    c.args(["debug", "models"]).current_dir(store::dir(app, "cwd").ok()?);
     let (_, out) = proc::output(c, Duration::from_secs(20))?;
     let v: Value = serde_json::from_str(&out).ok()?;
     let mut all: Vec<&Value> = v["models"].as_array()?.iter().collect();

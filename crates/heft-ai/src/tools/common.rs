@@ -3,15 +3,21 @@
 
 use crate::kinds::{self, Look};
 use heft_core::fmt::{Unit, format_size};
-use heft_core::{NodeId, NodeKind, Tree};
+use heft_core::{NodeId, NodeKind, Tree, child_named, same_name};
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Res = Result<Value, String>;
 
 pub fn s<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
     a.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// A path argument as it came: a name may begin or end with a space.
+pub fn path_arg<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
+    a.get(k).and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty())
 }
 
 pub fn n(a: &Value, k: &str) -> Option<f64> {
@@ -49,59 +55,51 @@ pub fn share(part: u64, whole: u64) -> String {
     if whole == 0 { "0%".into() } else { format!("{:.1}%", part as f64 * 100.0 / whole as f64) }
 }
 
-fn names_eq(a: &str, b: &str) -> bool {
-    if cfg!(any(windows, target_os = "macos")) { a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase() } else { a == b }
+fn slashes(p: &str) -> Cow<'_, str> {
+    if cfg!(windows) { p.replace('\\', "/").into() } else { p.into() }
 }
 
-/// Find a node by an absolute path (or a path relative to the root). Accepts
-/// either slash style and a trailing separator.
-pub fn resolve(tree: &Tree, path: &str) -> Option<NodeId> {
-    let root = tree.root_path().to_string_lossy().replace('\\', "/");
-    let root = root.trim_end_matches('/');
-    let p = path.trim().replace('\\', "/");
-    let p = p.trim_end_matches('/');
-    let under_root = p.len() >= root.len()
-        && p.is_char_boundary(root.len())
-        && names_eq(&p[..root.len()], root)
-        && (p.len() == root.len() || p.as_bytes()[root.len()] == b'/');
-    let rest = if under_root {
-        &p[root.len()..]
-    } else if !p.starts_with('/') && !p.contains(':') {
-        p
-    } else {
+fn walk_down(tree: &Tree, rest: &str) -> Option<NodeId> {
+    rest.split('/').filter(|x| !x.is_empty() && *x != ".").try_fold(tree.root(), |cur, part| child_named(tree, cur, part))
+}
+
+/// Find a node by its absolute path, in either slash style on Windows, with or without a trailing separator.
+/// The text is taken as it is first, then without the spaces around it.
+pub fn resolve_abs(tree: &Tree, path: &str) -> Option<NodeId> {
+    if path.trim().is_empty() {
         return None;
-    };
-    let mut cur = tree.root();
-    for part in rest.split('/').filter(|x| !x.is_empty() && *x != ".") {
-        cur = tree.children_iter(cur).find(|&c| names_eq(tree.get(c).name, part))?;
     }
-    Some(cur)
+    let root = tree.root_path().to_string_lossy();
+    let root = slashes(&root);
+    let root = root.trim_end_matches('/');
+    let at = |path: &str| {
+        let p = slashes(path);
+        let p = p.trim_end_matches('/');
+        let under = p.is_char_boundary(root.len()) && same_name(&p[..root.len()], root) && (p.len() == root.len() || p.as_bytes()[root.len()] == b'/');
+        if under { walk_down(tree, &p[root.len()..]) } else { None }
+    };
+    at(path).or_else(|| Some(path.trim()).filter(|t| *t != path).and_then(at))
 }
 
-/// Allocated bytes of a set of paths, nested ones counted once.
-/// Biggest first: the order the person reads the list in.
-pub fn sort_by_size(tree: &Tree, paths: &mut [PathBuf]) {
-    paths.sort_by_cached_key(|p| std::cmp::Reverse(resolve(tree, &p.to_string_lossy()).map_or(0, |id| tree.get(id).allocated)));
+/// `resolve_abs`, or a path relative to the root.
+pub fn resolve(tree: &Tree, path: &str) -> Option<NodeId> {
+    resolve_abs(tree, path).or_else(|| {
+        let p = slashes(path);
+        if p.trim_start().starts_with('/') || p.contains(':') {
+            return None;
+        }
+        walk_down(tree, &p).or_else(|| walk_down(tree, p.trim()))
+    })
 }
 
-pub fn sum_allocated(tree: &Tree, paths: &[PathBuf]) -> u64 {
-    let mut ids: Vec<NodeId> = paths.iter().filter_map(|p| resolve(tree, &p.to_string_lossy())).collect();
-    ids.sort();
-    ids.dedup();
-    let set: std::collections::HashSet<NodeId> = ids.iter().copied().collect();
-    ids.iter()
-        .filter(|&&id| {
-            let mut p = tree.get(id).parent;
-            while let Some(x) = p {
-                if set.contains(&x) {
-                    return false;
-                }
-                p = tree.get(x).parent;
-            }
-            true
-        })
-        .map(|&id| tree.get(id).allocated)
-        .sum()
+/// Allocated bytes of a set of nodes, nested ones counted once.
+pub fn sum_nodes(tree: &Tree, set: &HashSet<NodeId>) -> u64 {
+    set.iter().filter(|&&id| !above(tree, id).skip(1).any(|p| set.contains(&p))).map(|&id| tree.get(id).allocated).sum()
+}
+
+/// The node and the folders above it up to the scan root.
+pub fn above(tree: &Tree, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    std::iter::successors(Some(id), |&x| tree.get(x).parent)
 }
 
 pub fn path_str(tree: &Tree, id: NodeId) -> String {
@@ -113,17 +111,30 @@ pub fn is_dir(tree: &Tree, id: NodeId) -> bool {
     tree.get(id).kind == NodeKind::Dir
 }
 
+/// Names of the node and of every folder above it, nearest first, past the scan root up to the disk's top.
+pub fn names_up(tree: &Tree, id: NodeId) -> impl Iterator<Item = Cow<'_, str>> {
+    let inside = above(tree, id).filter(|&x| tree.get(x).parent.is_some()).map(|x| Cow::Borrowed(tree.get(x).name));
+    inside.chain(tree.root_path().ancestors().map_while(|p| p.file_name()).map(|n| n.to_string_lossy()))
+}
+
 /// What a directory looks like, from the rule table.
 pub fn look_of(tree: &Tree, id: NodeId) -> Option<&'static Look> {
-    let info = tree.get(id);
-    if info.kind != NodeKind::Dir {
+    if tree.get(id).kind != NodeKind::Dir {
         return None;
     }
-    let parent = info.parent.map(|p| tree.get(p));
-    let pname = parent.map(|p| p.name).unwrap_or("");
-    let gname = parent.and_then(|p| p.parent).map(|g| tree.get(g).name).unwrap_or("");
+    let mut names = names_up(tree, id);
+    let [name, up @ ..]: [Cow<str>; 5] = std::array::from_fn(|_| names.next().unwrap_or_default());
     let probe = |child: &str| tree.children_iter(id).any(|c| tree.get(c).name.eq_ignore_ascii_case(child));
-    kinds::classify_dir(info.name, pname, gname, &probe)
+    kinds::classify_dir(&name, up.each_ref().map(|x| &**x), &probe)
+}
+
+/// The nearest recognised folder at or above the node, past the scan root too.
+pub fn nearest_look(tree: &Tree, id: NodeId) -> Option<&'static Look> {
+    above(tree, id).find_map(|x| look_of(tree, x)).or_else(|| {
+        let names: Vec<Cow<str>> = names_up(tree, tree.root()).collect();
+        let at = |i: usize| names.get(i).map_or("", |n| &**n);
+        (1..names.len()).find_map(|i| kinds::classify_dir(at(i), [at(i + 1), at(i + 2), at(i + 3), at(i + 4)], &|_| false))
+    })
 }
 
 /// "looks like" text for a node: folder kind, special file or file category.
@@ -202,6 +213,13 @@ pub fn node_row(tree: &Tree, id: NodeId, parent_alloc: Option<u64>, now: i64) ->
     if i.flags.error {
         m.insert("unreadable".into(), json!(true));
     }
+    if i.flags.shared {
+        m.insert("hard_links_elsewhere".into(), json!(true));
+    }
+    if i.flags.boundary {
+        // A junction or a mounted disk: what is behind it is not counted here.
+        m.insert("link".into(), json!(true));
+    }
     Value::Object(m)
 }
 
@@ -212,11 +230,13 @@ pub fn with_tree<R>(inner: &crate::hub::Inner, f: impl FnOnce(&Tree, bool) -> Re
     f(&t, finished)
 }
 
+pub const NOT_IN_SCAN: &str = "Path not found in the scan";
+
 pub fn need_node(tree: &Tree, path: Option<&str>) -> Result<NodeId, String> {
     match path {
         None => Ok(tree.root()),
         Some(p) => resolve(tree, p).ok_or_else(|| {
-            format!("Path not found in the scan: {p}. Use a full path under {} as shown by overview or list.", tree.root_path().display())
+            format!("{NOT_IN_SCAN}: {p}. Use a full path under {} as shown by overview or list.", tree.root_path().display())
         }),
     }
 }

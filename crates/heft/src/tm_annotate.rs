@@ -175,6 +175,7 @@ pub fn annotate(buf: &mut [u8], pw: usize, ph: usize, l: &TmLayout, t: &Tree, di
     leaves.truncate(MAX_MARKS);
     let mut legend = String::new();
     let mut cats: Vec<Cat> = Vec::new();
+    let mut rest = false;
     for (n, &i) in leaves.iter().enumerate() {
         let r = &l.rects[i];
         let num = (n + 1).to_string();
@@ -218,15 +219,22 @@ pub fn annotate(buf: &mut [u8], pw: usize, ph: usize, l: &TmLayout, t: &Tree, di
         let cat = Cat::from_u8(r.cat);
         let kind = match r.kind {
             Kind::File => format!("file, {}", group_en(cat)),
-            Kind::Dir => format!("folder, mostly {}", group_en(cat)),
-            Kind::Rest => format!("mixed, mostly {}", group_en(cat)),
+            // The colour of a folder is the type of its largest file, "other" also when it only has folders.
+            Kind::Dir if cat == Cat::Other => "folder".to_string(),
+            Kind::Dir => format!("folder, has {} in it", group_en(cat)),
+            Kind::Rest => "many small items of any type".to_string(),
         };
-        if !cats.contains(&cat) {
+        if r.kind == Kind::Rest {
+            rest = true;
+        } else if !cats.contains(&cat) {
             cats.push(cat);
         }
         let pct = r.value as f64 * 100. / total as f64;
         legend.push_str(&format!("{num} = {rel}, {size}, {pct:.1}%, {kind}\n"));
     }
-    let colours: Vec<String> = cats.iter().map(|&c| format!("{} = {}", colour_word(c), group_en(c))).collect();
+    let mut colours: Vec<String> = cats.iter().map(|&c| format!("{} = {}", colour_word(c), group_en(c))).collect();
+    if rest {
+        colours.push("lighter grey = many small items grouped into one block".into());
+    }
     format!("Numbered blocks:\n{legend}Colours: {}; light grey bands are folder frames with the folder name.", colours.join(", "))
 }

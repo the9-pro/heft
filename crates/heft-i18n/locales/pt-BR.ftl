@@ -67,7 +67,6 @@ mode-size = Tamanho
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = No disco
 mode-files = Arquivos
-mode-percent = Porcentagem
 
 # Tabs above the table.
 tab-tree = Árvore
@@ -83,6 +82,9 @@ col-files = Arquivos
 col-folders = Pastas
 # Share of the parent folder, drawn as a bar.
 col-percent = % da pasta
+col-percent-tip-size = Parte da pasta em que está, por tamanho
+col-percent-tip-allocated = Parte da pasta em que está, por espaço ocupado no disco
+col-percent-tip-files = Parte da pasta em que está, por número de arquivos
 col-modified = Modificado
 col-path = Caminho
 col-extension = Extensão
@@ -90,10 +92,15 @@ col-extension = Extensão
 table-scanning = Verificando…
 table-unreadable = Não foi possível ler esta pasta
 table-unreadable-hint = Tente novamente como administrador
+table-unreadable-hint-mac = Permita o Acesso Total ao Disco em Ajustes do Sistema › Privacidade e Segurança e depois faça a verificação de novo
 table-no-match = Nenhum resultado para a pesquisa
 table-empty = Esta pasta está vazia
+table-missing = Esta pasta não foi encontrada
+table-missing-hint = Ela pode ter sido movida ou excluída, ou o disco dela não está conectado
+table-no-findings = O assistente não marcou nada aqui
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = removendo…
+table-shared-file = Este arquivo aparece em vários lugares do disco, mas é armazenado uma única vez. O tamanho dele é contado em apenas um desses lugares.
 panel-after-scan = Disponível ao fim da verificação
 panel-empty = Nada para mostrar aqui
 
@@ -136,6 +143,7 @@ status-files = Arquivos
 status-folders = Pastas
 status-size = Tamanho
 status-allocated = No disco
+status-system-volumes = O próprio macOS usa mais { $size } para arquivos de inicialização e memória. O espaço ocupado por snapshots locais também não é contado.
 status-time = Tempo
 # Scan speed.
 status-rate = { $n } arq./s
@@ -143,6 +151,7 @@ elev-waiting = Aguardando aprovação do administrador…
 elev-queued = As pastas protegidas serão lidas ao fim da verificação
 elev-reading = Lendo as pastas protegidas…
 elev-done = Pastas protegidas lidas
+elev-partial = Algumas pastas ainda estão protegidas
 elev-declined = Acesso de administrador recusado
 # Folders the scan was not allowed to read.
 denied-count = { $n } sem acesso
@@ -181,6 +190,8 @@ remove-trash-ok-mac = Mover para a Lixeira
 remove-delete-ok = Excluir
 remove-cannot-undo = Esta ação não pode ser desfeita.
 remove-self-warning = Isto contém o próprio Heft. Ele deixará de funcionar após a remoção.
+remove-shared-note = Alguns desses arquivos também são usados a partir de outras pastas, então pode ser que se libere menos espaço do que o tamanho indicado.
+remove-last-copy-warning = Pelo que o Heft consegue ver, não restará nenhuma cópia dos itens destacados.
 remove-nothing = Nada para remover: estes caminhos não estão mais na verificação
 remove-items = { $n ->
     [one] { $n } item
@@ -190,6 +201,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = Não foi possível concluir: { $error }
 internal-error = Erro interno: { $error }. O Heft continua funcionando; detalhes em { $log }
+crash-closed = O Heft precisou ser fechado por causa de um erro. Os detalhes estão em { $log }
+crash-no-start = O Heft não conseguiu iniciar: { $error }. Os detalhes estão em { $log }
+crash-folder-left-out = O Heft foi fechado por causa de um erro ao mostrar { $folder }, então iniciou sem essa pasta. Os detalhes estão em { $log }
+mac-menu-about = Sobre o Heft
+mac-menu-hide = Ocultar o Heft
+mac-menu-hide-others = Ocultar Outros
+mac-menu-show-all = Mostrar Tudo
+mac-menu-quit = Encerrar o Heft
+mac-menu-edit = Editar
+mac-menu-undo = Desfazer
+mac-menu-redo = Refazer
+mac-menu-cut = Recortar
+mac-menu-copy = Copiar
+mac-menu-paste = Colar
+mac-menu-select-all = Selecionar Tudo
+mac-menu-window = Janela
+mac-menu-minimize = Minimizar
+mac-menu-close = Fechar Janela
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -211,6 +240,9 @@ version-tip = Compilação { $build } · Sobre e atualizações
 version-new-tip = Nova versão disponível: { $version }
 # Small button in the title bar.
 version-restart = Nova versão disponível: reiniciar
+version-restarting = Reiniciando…
+version-restart-waiting = O Heft reinicia quando a exclusão terminar…
+version-restart-failed = A nova versão não iniciou: { $error }. Esta janela continua funcionando. Se o Heft não abrir da próxima vez, baixe-o de novo na página de versões.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -226,10 +258,12 @@ upd-check-now = Verificar agora
 upd-up-to-date = O Heft está atualizado.
 # $error explains why, often in English (network messages).
 upd-check-failed = Não foi possível verificar se há atualizações: { $error }
+upd-check-failing = Última verificação de atualizações bem-sucedida: { $ago }. A mais recente falhou: { $error }
 upd-new-version = Nova versão disponível: { $version }
 # $done and $total are sizes.
 upd-downloading = Baixando e verificando a assinatura… { $done } / { $total }
 upd-installed = Versão { $version } instalada
+upd-replaced = Uma versão mais recente já está instalada
 upd-restart-hint = Reinicie o Heft para usá-la. A mesma pasta será aberta de novo.
 upd-restart = Reiniciar
 upd-failed = A atualização não foi instalada
@@ -307,6 +341,7 @@ ai-can-free = Pode ser liberado
 ai-nothing-yet = Nada foi sinalizado ainda. O assistente analisa esta verificação e sugere o que pode ser removido com segurança; ele nunca exclui nada por conta própria.
 # Main button: the standard analysis.
 ai-analyze = Analisar este disco
+ai-analyze-via = Funciona por meio de { $via }. Os nomes das pastas e dos arquivos que ele lê são enviados para lá.
 # Under the big number of what can be freed.
 ai-safe-and-probably = seguro e provavelmente seguro
 ai-what-takes = O que ocupa espaço
@@ -329,13 +364,19 @@ ai-card-more = { $n ->
     [many] + { $n } de menores
    *[other] + { $n } menores
 }
+ai-card-read-more = Mais
+ai-card-less = Menos
 ai-card-show = Mostrar
 ai-card-ask = Perguntar ao assistente
 ai-card-hide = Ocultar
+ai-group-hidden = Ocultas
+ai-card-restore = Mostrar de novo
 # Status texts.
 ai-status-offline = o assistente não está disponível
 ai-status-starting = iniciando o assistente
 ai-status-nokey = adicione uma chave de API da DeepSeek nas configurações do assistente
+ai-status-nokey-api = adicione uma chave de { $provider } nas configurações do assistente
+ai-waiting = Começa assim que o assistente estiver pronto
 ai-status-failed = a resposta falhou
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -360,6 +401,7 @@ chat-opening = Abrindo a conversa…
 chat-intro-title = Como posso ajudar?
 chat-intro-body = O assistente enxerga esta verificação: tamanhos de pastas, tipos e idades dos arquivos. Ele só recomenda; excluir é sempre um clique seu.
 chat-queue-held = Na fila, não enviada: a resposta foi interrompida
+chat-queue-unsent = Na fila, ainda não enviado
 chat-queue-waiting = Na fila: será enviada depois da resposta
 chat-send = Enviar
 # Small button: put the queued message into the running answer.
@@ -371,6 +413,10 @@ chat-stopped = Interrompido
 chat-compacting = Resumindo a memória da conversa…
 chat-compacted = Memória da conversa resumida
 chat-compact-failed = Não foi possível resumir a memória da conversa
+chat-not-saved = Ainda não salva ({ $error }). O Heft continua tentando. Se você fechá-lo agora, esta conversa ou uma chave nova pode se perder.
+chat-open-failed = Não foi possível abrir esta conversa: { $error }
+chat-open-elsewhere = Esta conversa está aberta em outra janela do Heft. Continue por lá.
+chat-changed-elsewhere = Esta conversa foi continuada em outra janela do Heft. Reinicie o Heft para abri-la aqui.
 # Labels in the developer details of a tool call.
 chat-tool = Ferramenta
 chat-request = Solicitação
@@ -388,6 +434,19 @@ err-other-body = O assistente não conseguiu concluir esta resposta.
 err-retry = Tentar novamente
 err-details = Detalhes para desenvolvedores
 err-hide-details = Ocultar detalhes
+err-provider-any = provedor de IA
+err-nokey-title-api = O assistente precisa de uma chave de { $provider }
+err-key-refused-title = { $provider } não aceitou a chave
+err-key-refused-body = Cole a chave correta nas configurações do assistente.
+err-balance-title = { $provider }: acabou o saldo da conta
+err-balance-body = Recarregue a conta no site do provedor e tente de novo.
+err-balance-action = Recarregar
+err-limit-title = { $who } não pode responder agora
+err-limit-body = O limite acabou ou o serviço está ocupado. Aguarde um pouco e tente de novo.
+err-network-title-api = Sem conexão com { $provider }
+err-signin-title = { $agent } pede que você entre de novo
+err-signin-body = Abra o { $agent }, entre na sua conta e tente de novo.
+err-agent-title = { $agent } não conseguiu responder
 
 ## The assistant: list of chats and settings
 
@@ -411,6 +470,13 @@ settings-key-ok = A chave funciona.
 settings-key-ok-balance = A chave funciona. Saldo: { $balance }
 settings-key-rejected = A DeepSeek não aceitou esta chave. Remova-a e cole a correta.
 settings-key-offline = Não foi possível acessar a DeepSeek para verificar a chave; ela foi salva.
+settings-key-no-balance = A chave funciona, mas não há mais saldo na conta ({ $balance }). Recarregue-a, senão as perguntas vão falhar.
+settings-key-not-stored = Não foi possível salvar a chave: { $error }
+settings-key-unreadable = Não foi possível ler a chave salva antes. Cole-a de novo.
+settings-key-change-lost = A última alteração na sua chave de API não foi salva ({ $error }) e será perdida quando o Heft for fechado. Abra as configurações do assistente, remova a chave e digite-a de novo. Se o macOS pedir acesso ao Chaveiro, permita.
+settings-key-none = Funciona sem chave
+settings-key-optional = Deixe vazio se o servidor não precisar de chave.
+settings-engine-failed = Esta parte do assistente não conseguiu iniciar, então não é possível usar uma chave agora. Reinicie o Heft para tentar de novo. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Obtenha uma chave em platform.deepseek.com
 settings-model = Modelo
@@ -508,8 +574,13 @@ detect-old-downloads-title = Instaladores e imagens de disco antigos em Download
 detect-old-downloads-consequence = baixe de novo se precisar reinstalar
 detect-big-old-title = Arquivos grandes sem uso há mais de um ano
 detect-big-old-consequence = depende do arquivo: verifique um por um
-detect-duplicates-title = Arquivos grandes que parecem duplicados
-detect-duplicates-consequence = mesmo nome e tamanho em pastas diferentes; mantenha uma cópia (o conteúdo não foi comparado)
+detect-extra-copies-title = Arquivos grandes que parecem cópias a mais
+detect-extra-copies-consequence = uma cópia de cada um permanece; só nomes e tamanhos foram comparados, então abra um arquivo antes de excluí-lo
+detect-last-copies-consequence = para alguns deles o Heft não encontrou nenhuma cópia que permaneceria; só nomes e tamanhos foram comparados, então confira se você tem outra cópia antes de excluí-los
+detect-old-archives-title = Arquivos compactados antigos em Downloads
+detect-old-archives-consequence = podem ser a única cópia de fotos, backups ou trabalho: veja o conteúdo primeiro
+detect-win-update-title = Atualizações do Windows baixadas
+detect-win-update-consequence = o Windows baixa de novo as atualizações de que ainda precisa
 detect-recycle-title = Lixeira
 detect-recycle-title-mac = Lixeira
 detect-recycle-consequence = os arquivos excluídos não poderão mais ser restaurados
@@ -576,6 +647,8 @@ settings-agent-note = Funciona com a sua assinatura do { $agent } e os limites d
 settings-provider = Provedor
 settings-provider-custom = Compatível com OpenAI
 settings-api-base = Endereço (URL base), Enter para salvar
+settings-api-base-bad = Este endereço não pode ser usado. Ele precisa começar com https://. Um endereço http:// só funciona para este computador e para a sua rede local.
+settings-api-base-missing = Digite primeiro o endereço do servidor, por exemplo http://localhost:11434/v1.
 settings-api-model = Modelo, Enter para salvar
 settings-api-key = Chave da { $provider }
 settings-api-key-store-win = Armazenada criptografada para este usuário do Windows (DPAPI); nunca é exibida de novo nem enviada a ninguém além da { $provider }.
@@ -592,3 +665,63 @@ settings-models-refresh = Atualizar a lista
 settings-models-refreshing = atualizando a lista…
 settings-models-more = Mais modelos: { $n }. Busque abaixo (Enter para escolher)
 settings-model-use = Usar “{ $name }”
+drive-reading = Lendo…
+drive-unavailable = Indisponível no momento
+opening-folder = Abrindo { $path }…
+elev-failed = O acesso de administrador não iniciou. Tente de novo
+elev-restart = Reinicie o Heft para concluir a atualização e tente de novo
+item-gone = Este item não está mais no disco. Ele foi removido da lista
+remove-admin-title = São necessários direitos de administrador
+remove-admin-trash = O Windows não permite que o Heft remova isto sem direitos de administrador. Mover para a Lixeira como administrador?
+remove-admin-delete = O Windows não permite que o Heft remova isto sem direitos de administrador. Excluir permanentemente como administrador? Isso não pode ser desfeito.
+remove-admin-ok = Remover como administrador
+remove-other-disk = Não removido: esta pasta leva a outro disco ou a uma pasta do sistema, e tudo o que há lá seria excluído. O Heft não contou o conteúdo dela
+refused-bin-name = O Windows não consegue colocar isto na Lixeira por causa do nome dele ou do nome de uma pasta em que ele está. Para removê-lo, clique com o botão direito e escolha “Excluir permanentemente”
+refused-shell-name = O Windows não consegue abrir isto: o nome dele, ou o nome de uma pasta em que ele está, termina com ponto ou espaço ou é reservado pelo sistema
+refused-unclear-name = o nome tem caracteres que o Windows não consegue tratar, ou não dá para distingui-lo de outro item daqui. Nada foi alterado
+refused-mount = há outro disco conectado dentro desta pasta: { $path }. Desconecte-o primeiro, senão tudo o que há nele seria excluído
+refused-mac-trash = { $error } Se o macOS não permitir que o Heft remova este item, mova-o para a Lixeira no Finder
+err-setup-title = O assistente não consegue iniciar
+err-setup-settings = Abrir configurações
+agent-missing = { $agent } não foi encontrado neste computador. Instale-o e entre na sua conta, depois tente de novo, ou escolha outra opção nas configurações.
+agent-signed-out = Você não entrou no { $agent }. Abra o { $agent } uma vez e entre na sua conta, depois tente de novo, ou escolha outra opção nas configurações.
+snapshot-lost = pasta indisponível
+snapshot-lost-tip = Não foi possível ler a pasta: o disco dela pode estar desconectado. Conecte-o e pressione F5; até lá, a última verificação é mostrada.
+remove-size-folder = { $n ->
+    [one] { $size } no disco, { $n } arquivo
+    [many] { $size } no disco, { $n } de arquivos
+   *[other] { $size } no disco, { $n } arquivos
+}
+remove-warn-system = O sistema e os seus programas precisam desta pasta. Sem ela, podem parar de funcionar.
+remove-warn-system-file = O sistema gerencia este arquivo sozinho. Não o exclua manualmente.
+remove-warn-git = Aqui fica o histórico de um projeto. O trabalho que não foi enviado para outro lugar será perdido.
+remove-warn-browser = Favoritos, senhas, histórico e logins de um navegador ficam guardados aqui.
+remove-warn-installer = Os programas instalados precisam disto para serem reparados, atualizados ou desinstalados.
+remove-warn-keep = O Heft aconselha manter esta pasta: algo ainda precisa dela.
+remove-binned = { $size } movidos para a Lixeira. O espaço é liberado quando a Lixeira for esvaziada.
+remove-binned-mac = { $size } movidos para a Lixeira. O espaço é liberado quando a Lixeira for esvaziada.
+remove-bin-open = Abrir a Lixeira
+remove-bin-open-mac = Abrir a Lixeira
+remove-bin-refuse = Isto já está na Lixeira. Esvazie a Lixeira para liberar o espaço.
+remove-bin-refuse-mac = Isto já está na Lixeira. Esvazie a Lixeira para liberar o espaço.
+ai-bin-hint = Esvazie a Lixeira para liberar este espaço.
+ai-bin-hint-mac = Esvazie a Lixeira para liberar este espaço.
+remove-failed = Não removidos: { $n } de { $total }
+remove-partial = alguns dos arquivos podem já ter sido excluídos ({ $error }). Faça a verificação de novo para ver o que restou.
+remove-at-least = pelo menos { $size }
+remove-uncounted-warning = O Heft não contou tudo o que há aqui: será removido mais do que é mostrado.
+refused-protected = é um disco inteiro ou contém o Windows, os programas instalados ou os perfis de usuário. O Heft não remove isso como administrador. Nada foi alterado
+remove-admin-needed = Itens que exigem direitos de administrador para remover: { $n }
+remove-admin-continue = Continuar…
+remove-failed-internal = erro interno
+ai-removing = Removendo { $n } de { $total }…
+close-removing = { $n ->
+    [one] Ainda removendo { $n } item. O Heft fecha quando terminar. Feche de novo para fechar agora mesmo.
+    [many] Ainda removendo { $n } de itens. O Heft fecha quando terminar. Feche de novo para fechar agora mesmo.
+   *[other] Ainda removendo { $n } itens. O Heft fecha quando terminar. Feche de novo para fechar agora mesmo.
+}
+restart-removing = { $n ->
+    [one] Ainda removendo { $n } item. O Heft reinicia quando terminar.
+    [many] Ainda removendo { $n } de itens. O Heft reinicia quando terminar.
+   *[other] Ainda removendo { $n } itens. O Heft reinicia quando terminar.
+}

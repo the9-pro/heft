@@ -22,7 +22,7 @@ getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
 # Real fetch: rustls with the ring provider (aws-lc-rs needs cmake/nasm, absent here).
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy", "socks"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "time"] }
 # createImageBitmap / OffscreenCanvas for the harness's sharp shim (read_image, image attachments).

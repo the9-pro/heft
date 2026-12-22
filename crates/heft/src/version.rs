@@ -5,6 +5,7 @@
 //! folder, from its snapshot.
 
 use crate::app::{HeftApp, P_ROOT};
+use crate::removal::Then;
 use crate::i18n::{Arg, t, tf};
 use crate::theme::Pal;
 use gpui_kit::assets::IconName as Ico;
@@ -47,7 +48,7 @@ pub fn exe_path() -> Option<&'static std::path::Path> {
 }
 
 /// True when a newer file sits where this process's exe was.
-fn replaced() -> bool {
+pub fn replaced() -> bool {
     let Some((p, then)) = exe() else { return false };
     std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|now| now > *then)
 }
@@ -69,6 +70,17 @@ pub struct VerUi {
     pub ready: bool,
     checked: Option<Instant>,
     busy: bool,
+    pub restart: Restart,
+}
+
+/// Put off by a running removal it is `Then::Restart` of `removal`.
+#[derive(Clone, Default, PartialEq)]
+pub enum Restart {
+    #[default]
+    No,
+    Going,
+    /// The new exe did not start; this copy keeps running.
+    Failed(String),
 }
 
 impl HeftApp {
@@ -80,7 +92,7 @@ impl HeftApp {
         }
         v.busy = true;
         v.checked = Some(Instant::now());
-        let task = cx.background_spawn(async move { replaced() });
+        let task = cx.background_spawn(async move { crate::crash::guard(replaced).unwrap_or(false) });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let ready = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -94,20 +106,55 @@ impl HeftApp {
         .detach();
     }
 
-    /// Start the new exe on the same folder and quit, once the snapshot and the findings are written.
+    /// Start the new exe on the same folder and quit, once nothing is being removed and the snapshot
+    /// and the findings are written.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
+        if self.ver.restart == Restart::Going {
+            return;
+        }
+        self.touch(P_ROOT, cx);
+        if self.removal.put_off(Then::Restart) {
+            return;
+        }
         let Some((exe, _)) = exe() else { return };
+        self.ver.restart = Restart::Going;
         let root = self.root_path.clone();
         self.save_findings();
-        let task = cx.background_spawn(async move {
-            crate::snapshot::flush();
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(root);
-            cmd.spawn().is_ok()
-        });
-        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if task.await {
-                let _ = cx.update(|cx| cx.quit());
+        let written = cx.background_spawn(async { crate::snapshot::flush() });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            written.await;
+            // The window was in use meanwhile: a removal may have begun.
+            let go = this.update(cx, |this, cx| {
+                let wait = this.removal.put_off(Then::Restart);
+                if wait {
+                    this.ver.restart = Restart::No;
+                    this.touch(P_ROOT, cx);
+                }
+                !wait
+            });
+            if !go.unwrap_or(false) {
+                return;
+            }
+            let start = async move {
+                // This start is not a crash restart, whatever started the present process.
+                std::process::Command::new(exe).args(root).env_remove(crate::crash_mark::RESTARTED).spawn().map(drop)
+            };
+            match cx.background_executor().spawn(start).await {
+                // The window only: main.rs quits once a command of Explorer's menu, if any, is through.
+                Ok(()) => cx.update(|cx| {
+                    for w in cx.windows() {
+                        let _ = w.update(cx, |_, window, _| window.remove_window());
+                    }
+                }),
+                // An antivirus or a policy may refuse the new exe: say so on the About page.
+                Err(e) => {
+                    eprintln!("[update] restart failed: {e}");
+                    let _ = this.update(cx, |this, cx| {
+                        this.ver.restart = Restart::Failed(e.to_string());
+                        this.upd.open = true;
+                        this.touch(P_ROOT, cx);
+                    });
+                }
             }
         })
         .detach();
@@ -152,7 +199,11 @@ impl HeftApp {
                     .cursor_pointer()
                     .hover(move |s| s.bg(accent.opacity(0.22)))
                     .child(Icon::new(Ico::RefreshCw).size_3())
-                    .child(t("version-restart"))
+                    .child(match self.ver.restart {
+                        Restart::Going => t("version-restarting"),
+                        _ if self.removal.waits(Then::Restart) => t("version-restart-waiting"),
+                        _ => t("version-restart"),
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
             );
         }

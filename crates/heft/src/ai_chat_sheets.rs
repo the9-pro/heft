@@ -4,7 +4,7 @@
 use crate::ai_chat::Sheet;
 use crate::ai_chat_backend::{engine_shown, key_text};
 use crate::app::{HeftApp, P_AI};
-use crate::i18n::t;
+use crate::i18n::{Arg, t, tf};
 use crate::theme::Pal;
 use gpui_kit::assets::IconName as Ico;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -12,7 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use heft_ai::KeyState;
+use heft_ai::{EngineState, KeyState};
 
 /// "5 min ago", without a time zone database.
 pub(crate) fn ago(ms: Option<f64>) -> String {
@@ -70,6 +70,9 @@ impl HeftApp {
                         this.touch(P_AI, cx);
                     }))),
             );
+        }
+        if let Some(text) = &snap.notice {
+            list = list.child(div().px(px(8.)).py(px(4.)).text_size(px(12.)).text_color(p.warn).child(text.clone()));
         }
         if snap.chats.is_empty() {
             list = list.child(div().p(px(8.)).text_size(px(12.)).text_color(p.text3).child(t("chats-empty")));
@@ -230,7 +233,15 @@ impl HeftApp {
             key_text(snap, "settings-key-store-other", "settings-api-key-store-other")
         };
         el = match &snap.key {
-            KeyState::Present { hint } => el.child(
+            KeyState::Present { hint } => {
+                let saved = if hint == heft_ai::NO_KEY_HINT {
+                    t("settings-key-none").to_string()
+                } else if hint.is_empty() {
+                    t("settings-key-saved").to_string()
+                } else {
+                    format!("{} ••••{hint}", t("settings-key-saved"))
+                };
+                el.child(
                 h_flex()
                     .gap_2()
                     .px(px(10.))
@@ -238,13 +249,18 @@ impl HeftApp {
                     .rounded(px(8.))
                     .bg(p.control)
                     .child(Icon::new(Ico::KeyRound).size_4().text_color(p.v_safe))
-                    .child(div().flex_1().text_size(px(12.5)).child(if hint.is_empty() { t("settings-key-saved").to_string() } else { format!("{} ••••{hint}", t("settings-key-saved")) }))
+                    .child(div().flex_1().text_size(px(12.5)).child(saved))
                     .child(Button::new("key-clear").xsmall().ghost().label(t("settings-key-remove")).on_click(cx.listener(|this, _, _, cx| {
                         this.ai.hub.clear_key();
                         this.touch(P_AI, cx);
                     }))),
-            ),
-            KeyState::Unknown if snap.engine != heft_ai::EngineState::Ready => {
+                )
+            }
+            _ if matches!(snap.engine, EngineState::Failed(_)) => {
+                let EngineState::Failed(e) = &snap.engine else { return el };
+                el.child(div().text_size(px(12.5)).text_color(p.warn).child(tf("settings-engine-failed", &[("error", Arg::Str(e))])))
+            }
+            KeyState::Unknown if snap.engine != EngineState::Ready => {
                 el.child(div().text_size(px(12.)).text_color(p.text3).child(t("settings-starting")))
             }
             _ => el.child(
@@ -252,12 +268,17 @@ impl HeftApp {
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&self.ai.cu.key_input).small()))
                     .child(Button::new("key-save").small().primary().label(t("settings-key-save")).on_click(cx.listener(|this, _, window, cx| this.chat_save_key(window, cx)))),
-            ),
+            )
+            .when(snap.api.provider == heft_ai::ApiProvider::Custom, |d| d.child(div().pt(px(6.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-key-optional")))),
         };
+        for e in snap.key_error.iter().chain(&snap.not_saved) {
+            el = el.child(div().pt(px(6.)).text_size(px(12.5)).text_color(p.warn).child(e.clone()));
+        }
         let check = match &snap.key_check {
             heft_ai::KeyCheck::None => None,
             heft_ai::KeyCheck::Checking => Some((p.text3, key_text(snap, "settings-key-checking", "settings-api-key-checking"))),
             heft_ai::KeyCheck::Ok(b) if b.is_empty() => Some((p.v_safe, t("settings-key-ok").to_string())),
+            heft_ai::KeyCheck::Ok(b) if heft_ai::zero_balance(b) => Some((p.warn, tf("settings-key-no-balance", &[("balance", Arg::Str(b))]))),
             heft_ai::KeyCheck::Ok(b) => Some((p.v_safe, crate::i18n::tf("settings-key-ok-balance", &[("balance", crate::i18n::Arg::Str(b))]))),
             heft_ai::KeyCheck::Rejected => Some((p.warn, key_text(snap, "settings-key-rejected", "settings-api-key-rejected"))),
             heft_ai::KeyCheck::Offline => Some((p.warn, key_text(snap, "settings-key-offline", "settings-api-key-offline"))),

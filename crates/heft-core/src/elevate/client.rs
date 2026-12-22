@@ -9,7 +9,7 @@
 //! (GetNamedPipeServerProcessId). One request at a time per connection, so
 //! `CONNS` requests run in parallel.
 
-use super::proto::Msg;
+use super::proto::{Msg, PROTECTED};
 use super::win::{Process, other, unique, wide};
 use crate::scan::{Ctx, Listing, NativePath, Shared};
 use parking_lot::{Condvar, Mutex, RwLock};
@@ -215,6 +215,7 @@ pub(crate) fn delete(path: &Path, to_trash: bool) -> io::Result<()> {
     })?;
     match code {
         0 => Ok(()),
+        PROTECTED => Err(crate::platform::refuse(crate::platform::Refusal::Protected)),
         c if c > 0 => Err(io::Error::from_raw_os_error(c)),
         _ => Err(io::Error::other(message)),
     }
@@ -242,9 +243,8 @@ pub(crate) fn mft_scan(
     })
 }
 
-/// Scans that used the helper: (scan, session id). The helper keeps one
-/// hard link set per session, so a file with several names inside the
-/// protected directories of a scan is counted once.
+/// Scans that used the helper: (scan, session id). The helper keeps the root
+/// of each, which file ids are relative to.
 static SESSIONS: Mutex<Vec<(Weak<Shared>, u64)>> = parking_lot::const_mutex(Vec::new());
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
@@ -268,7 +268,7 @@ fn session(shared: &Arc<Shared>) -> u64 {
             }
         }
     };
-    // Scans that were dropped: let the helper free their hard link sets.
+    // Scans that were dropped: let the helper forget them.
     for session in ended {
         let _ = with_conn(|c| Msg::EndSession { session }.write(&mut &c.pipe, &mut c.scratch));
     }

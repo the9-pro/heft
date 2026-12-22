@@ -20,13 +20,29 @@ pub fn dir(app: &App, rel: &str) -> Result<PathBuf, String> {
     Ok(d)
 }
 
-/// Replace a file (its folder created if missing).
+/// Replace a file at once (its folder created if missing): a reader never sees half of it. An unchanged
+/// one is left alone (a running agent may be reading it).
 pub fn write(app: &App, p: &Path, bytes: &[u8]) -> Result<(), String> {
     inside(app, p)?;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    std::fs::write(p, bytes).map_err(|e| e.to_string())
+    if std::fs::read(p).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, p)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+/// Give a file another name; both are ours.
+pub fn carry(app: &App, from: &Path, to: &Path) -> Result<(), String> {
+    inside(app, from)?;
+    inside(app, to)?;
+    std::fs::rename(from, to).map_err(|e| e.to_string())
 }
 
 /// Add to the end of a file (created if missing).

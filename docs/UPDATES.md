@@ -61,7 +61,7 @@ Fetch `latest.json` and `latest.json.minisig` both from the `latest/download` UR
 - `format`: `exe` (replace the running executable) or `app-zip` (a zip holding `Heft.app/`).
 - `signature`: the full text of `<name>.minisig`, the same file that is published next to the asset.
 - `codesigned`: whether the asset has an Authenticode signature (Windows) or Developer ID signature with notarization (macOS). Informational.
-- `notes`: Markdown, may be empty.
+- `notes`: Markdown, may be empty. The section of the version in `CHANGELOG.md`; without one, the message of the tag.
 
 Unknown fields must be ignored.
 
@@ -90,7 +90,9 @@ Trusted comments: assets `file:<name> version:<version>`, `latest.json` and `SHA
 
 ## The client
 
-`crates/heft/src/update.rs` (this contract), `update_install.rs` (install, cleanup of `<name>.<time>.old` at the next start), `update_ui.rs` (check 5 s after start and every 6 hours unless turned off, the dot on the version, the *About and updates* page). It installs only when it can: not from a cargo `target` folder, not into a folder it cannot write (Program Files), on macOS only inside an `.app`; otherwise, and for an unknown `schema`, it links to `release_url`.
+`crates/heft/src/update.rs` (this contract), `update_install.rs` (install, cleanup of `<name>.<time>.old` at the next start, and of `.download` and `.old.unpack` a day later: they may belong to another window at work; `<time>` is in Unix seconds), `update_ui.rs` (check 5 s after start and every 6 hours unless turned off, the dot on the version, the *About and updates* page). It installs only when it can: not from a cargo `target` folder, not into a folder it cannot write (Program Files), on macOS only inside an `.app`; otherwise, and for an unknown `schema`, it links to `release_url`. If another window or an installer has put a newer copy in place meanwhile, it leaves that copy alone and offers the restart.
+
+Requests go through the proxy of the environment (`HTTPS_PROXY` and others) or else the system's (a setup script is not run) and trust the certificates the system trusts; safety rests on the signatures, not on TLS. A download that receives nothing for 30 seconds fails and can be retried. Failed automatic checks are silent; after a week of them the page says so and links to the releases.
 
 Testing against a local server works only in a debug build: `HEFT_UPDATE_URL=http://127.0.0.1:<port>/` (other addresses are ignored) and `HEFT_UPDATE_PUBKEY=<base64 key>`. That code is under `#[cfg(debug_assertions)]`, so a release build has neither variable and always uses the address and the key compiled in.
 

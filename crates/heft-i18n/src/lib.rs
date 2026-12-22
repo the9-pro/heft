@@ -8,6 +8,15 @@
 //! Language: `init` at start (saved choice, `HEFT_LANG`, else the system's),
 //! `set_lang` from the picker; `generation()` changes when it switches.
 
+/// Log lines go to stderr. `std`'s macro panics when the program that started this one has closed
+/// that pipe; a lost log line must not end the app.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod catalog;
 mod langs;
 mod pseudo;

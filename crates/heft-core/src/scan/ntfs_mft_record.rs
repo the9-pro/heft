@@ -10,7 +10,7 @@ pub(crate) const R_DIR: u8 = 2;
 pub(crate) const R_REPARSE: u8 = 4;
 /// The unnamed $DATA attribute (its first piece) was seen.
 pub(crate) const R_DATA: u8 = 8;
-/// Builder marks: directory already linked into the tree / file size already counted.
+/// Builder marks: directory already linked into the tree / named streams of the file already added up.
 pub(crate) const R_LINKED: u8 = 16;
 pub(crate) const R_COUNTED: u8 = 32;
 
@@ -23,6 +23,8 @@ const ATTR_END: u32 = 0xFFFF_FFFF;
 /// Attribute flags: compressed, sparse. Such attributes carry the really allocated size.
 const AF_COMPRESSED_OR_SPARSE: u16 = 0x8001;
 const NS_DOS: u8 = 2;
+/// $BadClus: its named stream spans the whole volume and holds only the bad clusters.
+const BAD_CLUSTERS: u32 = 8;
 /// Seconds between 1601-01-01 and 1970-01-01.
 const EPOCH_DIFF: i64 = 11_644_473_600;
 /// Update sequence fixups protect every 512 bytes whatever the sector size.
@@ -281,6 +283,9 @@ pub(crate) fn parse_record(rec: &mut [u8], recno: u32, out: &mut Chunk) -> Optio
                 // Only the first piece (VCN 0) carries the sizes.
                 let Some((0, real, allocated)) = non_resident(a) else { continue };
                 if named {
+                    if owner == BAD_CLUSTERS {
+                        continue;
+                    }
                     r.named_alloc += allocated;
                 } else {
                     r.size = real;

@@ -97,7 +97,7 @@ impl WindowsWindowInner {
             WM_CREATE => self.handle_create_msg(handle),
             WM_MOVE => self.handle_move_msg(handle, lparam),
             WM_SIZE => self.handle_size_msg(wparam, lparam),
-            WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
+            WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(handle, lparam),
             WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
             WM_TIMER => self.handle_timer_msg(handle, wparam),
@@ -203,7 +203,7 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
+    fn handle_get_min_max_info_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         let min_size = self.state.min_size?;
         let scale_factor = self.state.scale_factor.get();
         let boarder_offset = &self.state.border_offset;
@@ -214,6 +214,16 @@ impl WindowsWindowInner {
                 + boarder_offset.width_offset.get();
             minmax_info.ptMinTrackSize.y = min_size.height.scale(scale_factor).as_f32() as i32
                 + boarder_offset.height_offset.get();
+            // heft: min size: not larger than the monitor's work area, else on a small or strongly
+            // scaled screen the caption buttons or the bottom of the window end up outside of it.
+            let monitor = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                let (work, least) = (info.rcWork, &mut minmax_info.ptMinTrackSize);
+                least.x = least.x.min(work.right - work.left);
+                least.y = least.y.min(work.bottom - work.top);
+            }
         }
         Some(0)
     }
@@ -223,8 +233,7 @@ impl WindowsWindowInner {
         // reads `IsIconic` at delivery, so one call covers both directions.
         self.report_visibility();
 
-        // Don't resize the renderer when the window is minimized, but record that it was minimized so
-        // that on restore the swap chain can be recreated via `update_drawable_size_even_if_unchanged`.
+        // Don't resize the renderer when the window is minimized.
         if wparam.0 == SIZE_MINIMIZED as usize {
             self.state
                 .restore_from_minimized
@@ -237,32 +246,24 @@ impl WindowsWindowInner {
         let new_size = size(DevicePixels(width), DevicePixels(height));
 
         let scale_factor = self.state.scale_factor.get();
-        let mut should_resize_renderer = false;
         if let Some(restore_from_minimized) = self.state.restore_from_minimized.take() {
             self.state
                 .callbacks
                 .request_frame
                 .set(Some(restore_from_minimized));
-        } else {
-            should_resize_renderer = true;
         }
 
-        self.handle_size_change(new_size, scale_factor, should_resize_renderer);
+        // heft: size. Upstream skipped the renderer on the first size after a minimise, so a window
+        // restored to another size was painted only in its old area. The same size costs nothing.
+        self.handle_size_change(new_size, scale_factor);
         Some(0)
     }
 
-    fn handle_size_change(
-        &self,
-        device_size: Size<DevicePixels>,
-        scale_factor: f32,
-        should_resize_renderer: bool,
-    ) {
+    fn handle_size_change(&self, device_size: Size<DevicePixels>, scale_factor: f32) {
         let new_logical_size = device_size.to_pixels(scale_factor);
 
         self.state.logical_size.set(new_logical_size);
-        if should_resize_renderer
-            && let Err(e) = self.state.renderer.borrow_mut().resize(device_size)
-        {
+        if let Err(e) = self.state.renderer.borrow_mut().resize(device_size) {
             log::error!("Failed to resize renderer, invalidating devices: {}", e);
             self.state
                 .invalidate_devices
@@ -549,6 +550,21 @@ impl WindowsWindowInner {
         handler(self, handle, MouseButton::Navigate(nav_dir), lparam)
     }
 
+    /// heft: wheel. Lines or characters per wheel notch. "One screen at a time" comes as
+    /// `WHEEL_PAGESCROLL` (`u32::MAX`), which taken as a count jumped to the very end: a screen is
+    /// most of the window, in lines of about 20 pixels, and `WHEEL_BY_PAGE` tells the scrolled element
+    /// to cut it down to its own size.
+    fn wheel_scroll_count(&self, setting: u32, horizontal: bool) -> f32 {
+        let by_page = setting == u32::MAX;
+        WHEEL_BY_PAGE.store(by_page, Ordering::Relaxed);
+        if !by_page {
+            return setting as f32;
+        }
+        let size = self.state.logical_size.get();
+        let extent = if horizontal { size.width } else { size.height };
+        (extent.as_f32() / 20.0 * 0.9).max(1.0)
+    }
+
     fn handle_mouse_wheel_msg(
         &self,
         handle: HWND,
@@ -574,8 +590,8 @@ impl WindowsWindowInner {
                 .get(),
         };
 
-        let wheel_distance =
-            (wparam.signed_hiword() as f32 / WHEEL_DELTA as f32) * wheel_scroll_amount as f32;
+        let wheel_distance = (wparam.signed_hiword() as f32 / WHEEL_DELTA as f32)
+            * self.wheel_scroll_count(wheel_scroll_amount, modifiers.shift);
         let mut cursor_point = POINT {
             x: lparam.signed_loword().into(),
             y: lparam.signed_hiword().into(),
@@ -619,8 +635,8 @@ impl WindowsWindowInner {
             .wheel_scroll_chars
             .get();
 
-        let wheel_distance =
-            (-wparam.signed_hiword() as f32 / WHEEL_DELTA as f32) * wheel_scroll_chars as f32;
+        let wheel_distance = (-wparam.signed_hiword() as f32 / WHEEL_DELTA as f32)
+            * self.wheel_scroll_count(wheel_scroll_chars, true);
         let mut cursor_point = POINT {
             x: lparam.signed_loword().into(),
             y: lparam.signed_hiword().into(),
@@ -916,7 +932,7 @@ impl WindowsWindowInner {
                 // SetWindowPos may not send WM_SIZE for maximized windows in some cases,
                 // so we manually update the size to ensure proper rendering
                 let device_size = size(DevicePixels(width), DevicePixels(height));
-                self.handle_size_change(device_size, new_scale_factor, true);
+                self.handle_size_change(device_size, new_scale_factor);
             }
         } else {
             // For non-maximized windows, use the suggested RECT from the system
@@ -1334,7 +1350,13 @@ impl WindowsWindowInner {
             .borrow_mut()
             .handle_device_lost(&devices)
         {
-            panic!("Device lost: {err}");
+            // heft: device. Upstream panicked. The renderer draws nothing until the vsync thread,
+            // asked here, comes back with new devices.
+            log::error!("Device lost, trying again: {err:#}");
+            self.state
+                .invalidate_devices
+                .store(true, std::sync::atomic::Ordering::Release);
+            return Some(0);
         }
         // Make sure the first `draw_window` after recovery (whether it comes
         // from the forced WM_GPUI_FORCE_UPDATE_WINDOW or a stray WM_PAINT in

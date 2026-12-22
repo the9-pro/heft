@@ -1,12 +1,25 @@
 //! macOS and other unix: statfs/getmntinfo, Finder or xdg-open.
 
-use super::Volume;
+use super::{Drive, Refusal, Volume, refuse};
 use std::ffi::{CStr, CString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// statvfs counts blocks in 32 bits on macOS, which ends at 16 TiB.
+#[cfg(target_os = "macos")]
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(c.as_ptr(), &mut s) } != 0 {
+        return None;
+    }
+    let bsize = s.f_bsize as u64;
+    Some((s.f_blocks * bsize, s.f_bavail * bsize))
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     let c = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -41,7 +54,7 @@ pub fn volume_used_bytes(path: &Path) -> Option<u64> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn volumes() -> Vec<Volume> {
+fn volumes() -> Vec<Volume> {
     let mut buf: *mut libc::statfs = std::ptr::null_mut();
     let n = unsafe { libc::getmntinfo(&mut buf, libc::MNT_NOWAIT) };
     if n <= 0 || buf.is_null() {
@@ -73,7 +86,7 @@ pub fn volumes() -> Vec<Volume> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn volumes() -> Vec<Volume> {
+fn volumes() -> Vec<Volume> {
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     let mut out = Vec::new();
     for line in mounts.lines() {
@@ -94,6 +107,75 @@ pub fn volumes() -> Vec<Volume> {
         });
     }
     out
+}
+
+/// The mount table has every answer already.
+pub fn drives() -> Vec<Drive> {
+    volumes().into_iter().map(|v| Drive { mount_point: v.mount_point.clone(), network: false, removable: v.removable, volume: Some(v) }).collect()
+}
+
+pub fn volume(mount_point: &Path) -> Option<Volume> {
+    volumes().into_iter().find(|v| v.mount_point == mount_point)
+}
+
+/// Refuse a folder that is the root of another file system or (`inside`) holds
+/// one: removing it would empty that disk. The scan does not enter such
+/// folders, so they look empty in the tree.
+fn refuse_mounts(path: &Path, inside: bool) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let dev = meta.dev();
+    if let Some(parent) = path.parent() {
+        if std::fs::metadata(parent)?.dev() != dev {
+            return Err(refuse(Refusal::Mount(path.to_path_buf())));
+        }
+    }
+    let mut dirs = if inside { vec![path.to_path_buf()] } else { Vec::new() };
+    while let Some(dir) = dirs.pop() {
+        // A folder that cannot be read cannot be emptied either.
+        let Ok(list) = std::fs::read_dir(&dir) else { continue };
+        for entry in list.flatten() {
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            if entry.metadata()?.dev() != dev {
+                return Err(refuse(Refusal::Mount(entry.path())));
+            }
+            dirs.push(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// Through NSFileManager: asking Finder needs a permission the user may
+/// decline, and that a signed build does not even get to ask for.
+#[cfg(target_os = "macos")]
+pub fn trash(path: &Path) -> io::Result<()> {
+    use ::trash::macos::{DeleteMethod, TrashContextExtMacos};
+    refuse_mounts(path, false)?;
+    let mut ctx = trash::TrashContext::default();
+    ctx.set_delete_method(DeleteMethod::NsFileManager);
+    ctx.delete(path).map_err(|e| {
+        refuse(Refusal::MacTrash(match e {
+            // "While deleting '...', `trashItemAtURL` failed: <what macOS says>".
+            trash::Error::Unknown { description } => description.split_once("failed: ").map_or(description.clone(), |(_, why)| why.to_string()),
+            e => e.to_string(),
+        }))
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn trash(path: &Path) -> io::Result<()> {
+    refuse_mounts(path, false)?;
+    trash::delete(path).map_err(io::Error::other)
+}
+
+pub fn delete(path: &Path) -> io::Result<()> {
+    refuse_mounts(path, true)?;
+    if std::fs::symlink_metadata(path)?.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }
 }
 
 fn spawn(cmd: &str, args: &[&std::ffi::OsStr]) -> io::Result<()> {

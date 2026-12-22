@@ -3,7 +3,7 @@
 //! A process cannot raise its own privileges. Instead the app starts a second
 //! copy of its executable elevated (one UAC prompt) as a hidden helper and
 //! talks to it over a named pipe. The helper lists directories the app was
-//! denied, deletes protected files, and can read the NTFS MFT. The window, the
+//! denied, deletes protected files when the user agrees to it, and can read the NTFS MFT. The window, the
 //! tree and the scan in progress all stay as they are.
 //!
 //! Windows only (`elevate/client.rs` describes the pipe scheme). macOS has no
@@ -52,11 +52,17 @@ pub fn active() -> bool {
 }
 
 /// Start the helper (shows the UAC prompt) and wait until it is connected.
-/// Blocks: call from a background thread. Errors when the user declines.
+/// Blocks: call from a background thread. ERROR_CANCELLED (1223) when the user
+/// declines; `Refusal::Replaced`, without a prompt, when an update has put
+/// another file in place of this program: the helper would be the new version.
 /// The helper stays for the lifetime of the process and serves every scan.
 pub fn request() -> io::Result<()> {
     if active() {
         return Ok(());
+    }
+    #[cfg(windows)]
+    if !win::same_image(unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() }) {
+        return Err(crate::platform::refuse(crate::platform::Refusal::Replaced));
     }
     request_with(&std::env::current_exe()?, true)
 }
@@ -75,7 +81,7 @@ pub fn request_with(exe: &Path, elevated: bool) -> io::Result<()> {
 }
 
 /// True while a helper process is connected.
-pub(crate) fn helper_connected() -> bool {
+pub fn helper_connected() -> bool {
     #[cfg(windows)]
     return client::connected();
     #[cfg(not(windows))]
@@ -92,15 +98,17 @@ pub(crate) fn relist(ctx: &crate::scan::Ctx, path: &crate::scan::NativePath, out
     }
 }
 
-/// `platform::trash` / `delete_permanently` hook: the operation failed with
-/// `err`; do it in the helper when one is connected.
-pub(crate) fn retry_delete(path: &Path, to_trash: bool, err: io::Error) -> io::Result<()> {
+/// `platform::trash` / `delete_permanently` in the connected helper, with
+/// administrator rights. Access was given for reading, so only after the user
+/// agreed to this removal.
+pub fn delete(path: &Path, to_trash: bool) -> io::Result<()> {
     #[cfg(windows)]
-    if client::connected() {
-        return client::delete(path, to_trash);
+    return client::delete(path, to_trash);
+    #[cfg(not(windows))]
+    {
+        let _ = (path, to_trash);
+        Err(io::ErrorKind::Unsupported.into())
     }
-    let _ = (path, to_trash);
-    Err(err)
 }
 
 /// MFT scan of a volume in the helper, see `client::mft_scan`.

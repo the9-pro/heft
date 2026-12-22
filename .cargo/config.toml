@@ -1,0 +1,4 @@
+# The C runtime goes into the exe: a clean Windows has no VCRUNTIME140.dll and would not start Heft.
+# RUSTFLAGS in the environment replaces this, so tools/ci-path-flags.sh sets the same flag for CI.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

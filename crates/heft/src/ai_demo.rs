@@ -107,6 +107,7 @@ fn demo_state(t: &Tree, working: bool) -> AiState {
             bytes,
             source_url: g.source.map(String::from),
             dismissed: false,
+            detect: None,
         });
     }
     let root = t.root();

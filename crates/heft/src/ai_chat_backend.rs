@@ -74,7 +74,7 @@ pub fn via_line(s: &ChatState) -> Option<String> {
 }
 
 fn provider_label(p: ApiProvider) -> String {
-    if p == ApiProvider::Custom { t("settings-provider-custom").to_string() } else { p.info().label.to_string() }
+    heft_ai::provider_name(p).to_string()
 }
 
 /// The agent whose model the settings show (chosen, or what Auto runs through).
@@ -347,6 +347,7 @@ impl HeftApp {
                         // Typed but not saved fields belonged to the previous provider.
                         this.ai.cu.api_base_input.update(cx, |s, cx| s.set_value("", window, cx));
                         this.ai.cu.api_model_input.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.ai.cu.api_base_error = None;
                         this.ai.hub.set_api(ApiConf { provider: id, base: String::new(), model: String::new() });
                         this.touch(P_AI, cx);
                     })),
@@ -361,7 +362,8 @@ impl HeftApp {
             el = el
                 .child(div().pt(px(8.)).pb(px(2.)).text_size(px(11.5)).text_color(p.text3).child(t("settings-api-base")))
                 .when(!base.is_empty(), |d| d.child(div().pb(px(2.)).text_size(px(12.)).child(base)))
-                .child(Input::new(&self.ai.cu.api_base_input).small());
+                .child(Input::new(&self.ai.cu.api_base_input).small())
+                .children(self.ai.cu.api_base_error.map(|e| div().pt(px(4.)).text_size(px(12.)).text_color(p.warn).child(t(e))));
         }
         let model = s.api.model();
         el = el
@@ -379,6 +381,11 @@ impl HeftApp {
         let base = self.ai.cu.api_base_input.read(cx).value().trim().to_string();
         let mut api = self.ai.cu.snap.api.clone();
         if base.is_empty() || api.provider != ApiProvider::Custom {
+            return;
+        }
+        self.ai.cu.api_base_error = (!heft_ai::endpoint_ok(&base)).then_some("settings-api-base-bad");
+        if self.ai.cu.api_base_error.is_some() {
+            self.touch(P_AI, cx);
             return;
         }
         api.base = base;

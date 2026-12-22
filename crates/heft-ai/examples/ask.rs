@@ -2,7 +2,7 @@
 //! after another through the in-process engine, print the transcript and the findings. `resume` (first) keeps
 //! the conversation of the last run (as the app does at start) instead of starting a new one.
 //! `stop@<seconds> <question>` presses Stop that long after asking.
-//! Key: DEEPSEEK_API_KEY or the stored one. HEFT_AI_VIA=claude|codex|key|auto picks what runs the turns
+//! Key: HEFT_DEEPSEEK_KEY (or DEEPSEEK_API_KEY, here only) or the stored one. HEFT_AI_VIA=claude|codex|key|auto picks what runs the turns
 //! (an agent reaches the tools through this same executable started as `ask mcp --attach ...`).
 //! HEFT_AI_API and HEFT_AI_KEY: another API provider and its key (see below).
 mod common;
@@ -14,6 +14,10 @@ fn main() {
     // Started by an agent as Heft's MCP proxy (`heft mcp --attach`), like heft.exe would be.
     if std::env::args().nth(1).is_some_and(|a| a == "mcp") {
         std::process::exit(heft_ai::mcp::serve());
+    }
+    if let (Ok(k), Err(_)) = (std::env::var("DEEPSEEK_API_KEY"), std::env::var("HEFT_DEEPSEEK_KEY")) {
+        // SAFETY: no other thread runs yet.
+        unsafe { std::env::set_var("HEFT_DEEPSEEK_KEY", k) };
     }
     // The UI language the assistant writes in: HEFT_LANG, else the system's.
     heft_i18n::init("");

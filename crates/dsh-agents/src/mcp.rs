@@ -23,8 +23,23 @@ pub trait Server: Sync {
 
 /// One message; `None` for notifications and responses (nothing to answer).
 pub fn handle(server: &dyn Server, msg: Value) -> Option<Value> {
+    let invalid = |id: Value| Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32600, "message": "Invalid request" } }));
+    // A batch (2025-03-26 has them): the replies come as one array.
+    if let Value::Array(batch) = msg {
+        if batch.is_empty() {
+            return invalid(Value::Null);
+        }
+        let replies: Vec<Value> = batch.into_iter().filter_map(|m| handle(server, m)).collect();
+        return (!replies.is_empty()).then_some(Value::Array(replies));
+    }
+    if !msg.is_object() {
+        return invalid(Value::Null);
+    }
     let id = msg.get("id").cloned()?;
-    let method = msg.get("method").and_then(Value::as_str)?;
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        let response = msg.get("result").is_some() || msg.get("error").is_some();
+        return if response { None } else { invalid(id) };
+    };
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
     let asked = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
     let res = match asked {
@@ -76,7 +91,9 @@ fn dispatch(server: &dyn Server, method: &str, params: &Value) -> Res {
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or("");
             let t0 = std::time::Instant::now();
-            let r = server.call(name, params["arguments"].clone());
+            // A panic must not leave the agent waiting for an answer that never comes.
+            let call = std::panic::AssertUnwindSafe(|| server.call(name, params["arguments"].clone()));
+            let r = std::panic::catch_unwind(call).unwrap_or_else(|_| Err("tool panicked".into()));
             eprintln!("[mcp] {name} {} in {} ms", if r.is_ok() { "ok" } else { "failed" }, t0.elapsed().as_millis());
             let (content, failed) = match r {
                 Ok(c) => (c, false),

@@ -4,14 +4,19 @@ use super::common::*;
 use crate::kinds;
 use heft_core::{NodeId, Tree};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
-/// "500MB", "2 GB", "1.5g", "1000" (bytes).
+/// "500MB", "2 GB", "1.5g", "1,5 GB", "1000" (bytes).
 pub fn parse_size(v: &Value) -> Option<u64> {
     if let Some(x) = v.as_f64() {
-        return Some(x as u64);
+        return (x >= 0.0).then_some(x as u64);
     }
-    let t = v.as_str()?.trim().to_ascii_lowercase().replace(' ', "");
+    let mut t = v.as_str()?.trim().to_ascii_lowercase().replace(' ', "");
+    // A decimal comma, not the thousands one of "1,500 MB".
+    if let Some((_, frac)) = t.split_once(',') && (1..=2).contains(&frac.chars().take_while(char::is_ascii_digit).count()) {
+        t = t.replacen(',', ".", 1);
+    }
     let split = t.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(t.len());
     let num: f64 = t[..split].parse().ok()?;
     let mul = match t[split..].trim_end_matches('b').trim_end_matches('i') {
@@ -25,19 +30,32 @@ pub fn parse_size(v: &Value) -> Option<u64> {
     Some((num * mul) as u64)
 }
 
-/// `*` any run, `?` one byte, the rest ASCII case-insensitive. Iterative with
-/// backtracking to the last `*`: linear-ish time and no recursion, whatever
-/// pattern the model sends.
-pub fn glob_match(pat: &[u8], s: &[u8]) -> bool {
+/// One form for comparing names: small letters, accents joined to their letters (macOS keeps them apart).
+fn folded(name: &str) -> Cow<'_, str> {
+    if name.is_ascii() { name.into() } else { heft_core::fold_name(name).into() }
+}
+
+/// Does a folded pattern match a folded name; `*` any run, `?` one character.
+fn glob(pat: &str, name: &str) -> bool {
+    if pat.is_ascii() && name.is_ascii() {
+        return glob_match(pat.as_bytes(), name.as_bytes(), b'*', b'?', u8::eq_ignore_ascii_case);
+    }
+    let chars = |s: &str| s.chars().collect::<Vec<_>>();
+    glob_match(&chars(pat), &chars(name), '*', '?', char::eq_ignore_ascii_case)
+}
+
+/// Iterative with backtracking to the last `*`: linear-ish time and no
+/// recursion, whatever pattern the model sends.
+fn glob_match<T: PartialEq>(pat: &[T], s: &[T], any: T, one: T, eq: impl Fn(&T, &T) -> bool) -> bool {
     let (mut p, mut i) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while i < s.len() {
         match pat.get(p) {
-            Some(b'*') => {
+            Some(c) if *c == any => {
                 star = Some((p, i));
                 p += 1;
             }
-            Some(&c) if c == b'?' || c.eq_ignore_ascii_case(&s[i]) => {
+            Some(c) if *c == one || eq(c, &s[i]) => {
                 p += 1;
                 i += 1;
             }
@@ -51,7 +69,7 @@ pub fn glob_match(pat: &[u8], s: &[u8]) -> bool {
             },
         }
     }
-    pat[p.min(pat.len())..].iter().all(|&c| c == b'*')
+    pat[p.min(pat.len())..].iter().all(|c| *c == any)
 }
 
 struct Filter {
@@ -72,7 +90,8 @@ impl Filter {
             return false;
         }
         if let Some(n) = &self.name {
-            let ok = if self.glob { glob_match(n.as_bytes(), i.name.as_bytes()) } else { i.name.to_lowercase().contains(n) };
+            let name = folded(i.name);
+            let ok = if self.glob { glob(n, &name) } else if name.is_ascii() { name.to_ascii_lowercase().contains(n) } else { name.contains(n) };
             if !ok {
                 return false;
             }
@@ -89,19 +108,42 @@ impl Filter {
     }
 }
 
+pub const CATEGORIES: [&str; 17] = [
+    "video", "image", "audio", "archive", "disk_image", "installer", "binary", "model", "code", "document", "database", "log", "dump", "temp",
+    "game_data", "config", "other",
+];
+pub const GROUPS: [&str; 5] = ["none", "folder", "ext", "category", "top_folder"];
+pub const SORTS: [&str; 5] = ["allocated", "size", "modified", "name", "count"];
+
+/// A choice from a list: a word outside it is an error, not a silent default.
+fn choice<'a>(a: &'a Value, key: &str, values: &[&str]) -> Result<Option<&'a str>, String> {
+    match s(a, key) {
+        Some(x) if !values.contains(&x) => Err(format!("Unknown {key} {x}: use one of {}", values.join(", "))),
+        x => Ok(x),
+    }
+}
+
 pub fn find(inner: &crate::hub::Inner, a: &Value) -> Res {
+    let category = choice(a, "category", &CATEGORIES)?;
+    let kind = choice(a, "kind", &["file", "dir"])?;
+    let sort = choice(a, "sort", &SORTS)?.unwrap_or("allocated");
+    let group = choice(a, "group_by", &GROUPS)?.unwrap_or("none");
+    let min_size = match a.get("min_size").filter(|v| !v.is_null() && v.as_str().is_none_or(|x| !x.trim().is_empty())) {
+        Some(v) => parse_size(v).ok_or_else(|| format!("Cannot read min_size {v}: use a number with a unit, like 100MB or 1.5GB"))?,
+        None => 0,
+    };
     with_tree(inner, |t, _| {
-        let start = need_node(t, s(a, "under"))?;
-        let name = s(a, "name").map(|x| x.to_lowercase());
+        let start = need_node(t, path_arg(a, "under"))?;
+        let name = s(a, "name").map(heft_core::fold_name);
         let f = Filter {
             glob: name.as_ref().is_some_and(|x| x.contains('*') || x.contains('?')),
             name,
             ext: s(a, "ext").map(|x| x.trim_start_matches('.').to_ascii_lowercase()),
-            category: s(a, "category").map(str::to_string),
-            min_size: a.get("min_size").and_then(parse_size).unwrap_or(0),
+            category: category.map(str::to_string),
+            min_size,
             older: n(a, "older_than_days").map(|x| x as i64),
             newer: n(a, "newer_than_days").map(|x| x as i64),
-            dirs: s(a, "kind") == Some("dir"),
+            dirs: kind == Some("dir"),
         };
         if f.dirs && (f.ext.is_some() || f.category.is_some()) {
             return Err("ext and category apply to files; drop kind=dir".into());
@@ -117,8 +159,6 @@ pub fn find(inner: &crate::hub::Inner, a: &Value) -> Res {
             true
         });
         let pg = page(a, 30, 40);
-        let sort = s(a, "sort").unwrap_or("allocated");
-        let group = s(a, "group_by").unwrap_or("none");
         if group != "none" {
             let mut groups: HashMap<String, (u64, u64)> = HashMap::new();
             for &id in &hits {
@@ -141,9 +181,10 @@ pub fn find(inner: &crate::hub::Inner, a: &Value) -> Res {
             }
             let mut gs: Vec<_> = groups.into_iter().collect();
             match sort {
-                "count" => gs.sort_by(|a, b| b.1.1.cmp(&a.1.1)),
+                // Equal ones in a fixed order: every page is a new call.
+                "count" => gs.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(&b.0))),
                 "name" => gs.sort_by(|a, b| a.0.cmp(&b.0)),
-                _ => gs.sort_by(|a, b| b.1.0.cmp(&a.1.0)),
+                _ => gs.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(&b.0))),
             }
             let total_bytes: u64 = gs.iter().map(|g| g.1.0).sum();
             let mut env = paged(&gs, pg, |(k, (b, c))| json!({ group: k, "count": c, "allocated": b, "allocated_text": human(*b) }),
@@ -155,7 +196,7 @@ pub fn find(inner: &crate::hub::Inner, a: &Value) -> Res {
         let total_bytes: u64 = hits.iter().map(|&id| t.get(id).allocated).sum();
         match sort {
             "size" => hits.sort_by_key(|&id| std::cmp::Reverse(t.get(id).size)),
-            "modified" => hits.sort_by_key(|&id| t.get(id).mtime),
+            "modified" => hits.sort_by_key(|&id| std::cmp::Reverse(t.get(id).mtime)),
             "name" => hits.sort_by(|&x, &y| heft_core::cmp_names(t.get(x).name, t.get(y).name)),
             _ => hits.sort_by_key(|&id| std::cmp::Reverse(t.get(id).allocated)),
         }

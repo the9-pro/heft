@@ -14,12 +14,13 @@
 //! thread lives as long as the process and keeps pumping messages, because
 //! shell verbs can leave windows behind that go on living after the menu.
 
-use super::{MenuItem, ShellMenuResult};
+use super::{MenuItem, Refusal, ShellMenuResult, names};
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -209,6 +210,13 @@ fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
+/// A shell verb is running on the menu thread.
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+pub fn busy() -> bool {
+    BUSY.load(Ordering::Acquire)
+}
+
 struct Request {
     path: PathBuf,
     app_hwnd: isize,
@@ -264,11 +272,12 @@ fn menu_thread(rx: mpsc::Receiver<Request>) {
 unsafe fn show_one(req: &Request, owner: Hwnd) -> ShellMenuResult {
     unsafe {
         let t0 = Instant::now();
-        let abs = std::path::absolute(&req.path).unwrap_or_else(|_| req.path.clone());
-        let name = wide(abs.as_os_str().to_string_lossy().replace('/', "\\"));
+        let abs = if req.path.is_absolute() { Ok(req.path.clone()) } else { std::path::absolute(&req.path) };
+        let Ok(path) = abs.and_then(|p| names::for_shell(&p, Refusal::ShellName)) else { return ShellMenuResult::Failed };
+        let name = wide(path);
         let mut pidl: *mut c_void = null_mut();
         if SHParseDisplayName(name.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) < 0 || pidl.is_null() {
-            return ShellMenuResult::Unsupported;
+            return ShellMenuResult::Failed;
         }
         let result = show_for(pidl, owner, req.x, req.y, &req.extra, t0);
         CoTaskMemFree(pidl);
@@ -287,7 +296,7 @@ unsafe fn show_for(pidl: *const c_void, owner: Hwnd, x: i32, y: i32, extra: &[Me
         // `child` points into `pidl`.
         let mut child: *const c_void = null();
         if SHBindToParent(pidl, &IID_ISHELLFOLDER, &mut folder, &mut child) < 0 || folder.is_null() {
-            return ShellMenuResult::Unsupported;
+            return ShellMenuResult::Failed;
         }
         // IShellFolder::GetUIObjectOf
         let get_ui: unsafe extern "system" fn(Com, Hwnd, u32, *const *const c_void, *const Guid, *mut u32, *mut Com) -> i32 = slot(folder, 10);
@@ -295,7 +304,7 @@ unsafe fn show_for(pidl: *const c_void, owner: Hwnd, x: i32, y: i32, extra: &[Me
         let hr = get_ui(folder, owner, 1, &child, &IID_ICONTEXTMENU, null_mut(), &mut menu1);
         release(folder);
         if hr < 0 || menu1.is_null() {
-            return ShellMenuResult::Unsupported;
+            return ShellMenuResult::Failed;
         }
         let fw = Forward { menu2: query(menu1, &IID_ICONTEXTMENU2), menu3: query(menu1, &IID_ICONTEXTMENU3) };
 
@@ -323,7 +332,7 @@ unsafe fn show_for(pidl: *const c_void, owner: Hwnd, x: i32, y: i32, extra: &[Me
                 t0.elapsed().as_secs_f64() * 1000.
             );
         }
-        let mut result = ShellMenuResult::Unsupported;
+        let mut result = ShellMenuResult::Failed;
         if hr >= 0 {
             // The owner must be the foreground window, or the menu does not
             // close when the user clicks elsewhere.
@@ -368,7 +377,10 @@ unsafe fn show_for(pidl: *const c_void, owner: Hwnd, x: i32, y: i32, extra: &[Me
                 };
                 // IContextMenu::InvokeCommand
                 let invoke: unsafe extern "system" fn(Com, *const InvokeInfo) -> i32 = slot(menu1, 4);
+                // Explorer's delete works in here, on this thread, until its progress window closes.
+                BUSY.store(true, Ordering::Release);
                 invoke(menu1, &info);
+                BUSY.store(false, Ordering::Release);
                 ShellMenuResult::Shell
             };
         }

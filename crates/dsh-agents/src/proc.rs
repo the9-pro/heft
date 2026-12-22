@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A command for an agent's executable, without a console window.
@@ -23,11 +24,14 @@ pub fn command(exe: &Path) -> Command {
     }
     // Started from inside an agent's own session (development), the agent would think it is nested.
     c.env_remove("CLAUDECODE");
+    // cmd.exe (an npm `.cmd` shim calling a bare `node`) looks in the current folder first otherwise.
+    #[cfg(windows)]
+    c.env("NoDefaultCurrentDirectoryInExePath", "1");
     // A GUI app on macOS gets a short PATH: an npm-installed agent (`#!/usr/bin/env node`) needs node,
     // so the agent's own folder and the usual install folders go first.
     let mut dirs: Vec<std::path::PathBuf> = exe.parent().map(Path::to_path_buf).into_iter().collect();
     dirs.extend(crate::detect::common_dirs());
-    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    dirs.extend(crate::detect::path_dirs());
     if let Ok(path) = std::env::join_paths(dirs) {
         c.env("PATH", path);
     }
@@ -60,29 +64,46 @@ pub fn lower(cmd: &mut Command) {
     let _ = cmd;
 }
 
-/// Run to the end (killed after `timeout`): exit success and stdout. None when it could not start.
+/// How long the output may stay open after the process itself is gone (a helper it left holds the pipe).
+const DRAIN: Duration = Duration::from_secs(1);
+
+/// Run to the end: exit success and stdout. None when it could not start or did not end within
+/// `timeout` (killed with everything it started): it told nothing.
 pub fn output(mut cmd: Command, timeout: Duration) -> Option<(bool, String)> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = cmd.spawn().ok()?;
+    let tree = Tree::adopt(&child);
     let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
-        s
+    let text = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let (done, closed) = std::sync::mpsc::channel::<()>();
+    let sink = text.clone();
+    // Never joined: something outside the tree could keep the pipe open for as long as it lives.
+    std::thread::spawn(move || {
+        let _done = done;
+        let mut buf = [0u8; 8192];
+        while let Ok(n @ 1..) = out.read(&mut buf) {
+            sink.lock().extend_from_slice(&buf[..n]);
+        }
     });
     let t0 = Instant::now();
     let ok = loop {
         match child.try_wait() {
-            Ok(Some(st)) => break st.success(),
+            Ok(Some(st)) => break Some(st.success()),
             Ok(None) if t0.elapsed() < timeout => std::thread::sleep(Duration::from_millis(40)),
             _ => {
+                tree.kill();
                 let _ = child.kill();
                 let _ = child.wait();
-                break false;
+                break None;
             }
         }
     };
-    Some((ok, reader.join().unwrap_or_default()))
+    if ok.is_some() && closed.recv_timeout(DRAIN) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+        tree.kill();
+    }
+    tree.done();
+    let text = String::from_utf8_lossy(&text.lock()).into_owned();
+    ok.map(|ok| (ok, text))
 }
 
 /// Kills a started process with everything it started. On Windows dropping it does the same (the job

@@ -247,9 +247,13 @@ impl Reducer {
 pub fn classify(msg: &str) -> ErrorKind {
     let m = msg.to_ascii_lowercase();
     let any = |ws: &[&str]| ws.iter().any(|w| m.contains(w));
-    if any(&["api key", "apikey", "api_key", "401", "unauthorized", "authentication", "credential", "invalid key", "no key"]) {
+    // Whole numbers only: "65000 tokens" is not a 500.
+    let code = |cs: &[&str]| m.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| cs.contains(&w));
+    if code(&["401"]) || any(&["api key", "apikey", "api_key", "unauthorized", "authentication", "credential", "invalid key", "no key"]) {
         ErrorKind::NoKey
-    } else if any(&["fetch failed", "network", "timed out", "timeout", "dns", "connect", "tls", "http ", "429", "500", "502", "503", "504", "rate limit", "overloaded", "insufficient balance", "402"]) {
+    } else if code(&["402", "429", "500", "502", "503", "504"])
+        || any(&["fetch failed", "network", "timed out", "timeout", "dns", "connect", "tls", "http ", "rate limit", "overloaded", "insufficient balance"])
+    {
         ErrorKind::Network
     } else {
         ErrorKind::Other

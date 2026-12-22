@@ -6,8 +6,19 @@
 
 use std::time::Duration;
 
+/// Log lines go to stderr. `std`'s macro panics when the program that started this one has closed
+/// that pipe; a lost log line must not end the app.
+#[cfg(windows)]
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 pub mod elevate;
 pub mod fmt;
+mod names;
 pub mod platform;
 mod scan;
 pub mod snapshot;
@@ -18,7 +29,8 @@ mod tree_query;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{Scan, ScanProfile};
+pub use names::{child_named, fold_name, same_name};
+pub use scan::{Remover, Scan, ScanProfile};
 pub use tree::Tree;
 pub use tree_query::cmp_names;
 
@@ -43,6 +55,10 @@ pub struct NodeFlags {
     pub pending: bool,
     /// Mount point, junction or other filesystem boundary that was not entered.
     pub boundary: bool,
+    /// A file with several names in the scan (hard links): its size is counted
+    /// at one of them, the others show 0. A directory: some of its files have
+    /// further names outside it, so removing it may free less than its size.
+    pub shared: bool,
 }
 
 /// Borrowed view of one node. For directories `size`, `allocated`, `files`
@@ -100,6 +116,9 @@ pub struct Progress {
     pub bytes: u64,
     pub allocated: u64,
     pub errors: u64,
+    /// macOS, scan of "/": space the system volumes beside it use (startup
+    /// files, memory swap). Not part of the totals; 0 everywhere else.
+    pub system_volumes: u64,
     pub elapsed: Duration,
     pub finished: bool,
     pub cancelled: bool,

@@ -6,8 +6,8 @@ use crate::theme::{pal, tabular};
 use gpui_kit::assets::IconName as Ico;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-
 
 impl HeftApp {
     pub fn render_status_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -22,6 +22,7 @@ impl HeftApp {
         } else {
             (t("status-done"), p.text3)
         };
+        let backend = scan.backend();
         let secs = pr.elapsed.as_secs_f64();
         let rate = if secs > 0. { (pr.files as f64 / secs) as u64 } else { 0 };
         let sep = || div().w(px(1.)).h(px(12.)).flex_none().bg(p.border);
@@ -32,20 +33,25 @@ impl HeftApp {
             Some(snap) => bar.child(snap),
             None => bar.child(
                 h_flex()
+                    .id("state")
                     .flex_none()
                     .gap_2()
                     .child(div().size(px(7.)).rounded_full().bg(dot))
                     .child(div().text_color(p.text).child(state))
-                    .child(div().text_color(p.text3).child(scan.backend())),
+                    .tooltip(move |window, cx| Tooltip::new(backend).build(window, cx)),
             ),
         };
+        let system = pr.system_volumes;
         bar = bar
             .child(sep())
             .child(item("status-files", count(pr.files)))
             .child(item("status-folders", count(pr.dirs)))
             .child(sep())
             .child(item("status-size", size_auto(pr.bytes)))
-            .child(item("status-allocated", size_auto(pr.allocated)))
+            .child(item("status-allocated", size_auto(pr.allocated)).id("status-allocated").when(system > 0, |el| {
+                let hint = tf("status-system-volumes", &[("size", Arg::Str(&size_auto(system)))]);
+                el.tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+            }))
             .child(sep())
             .child(item("status-time", seconds(secs)))
             .child(tf("status-rate", &[("n", rate.into())]));
@@ -54,15 +60,19 @@ impl HeftApp {
             Elev::Waiting => Some(t("elev-waiting")),
             Elev::Queued => Some(t("elev-queued")),
             Elev::Reading => Some(t("elev-reading")),
+            Elev::Done if pr.errors > 0 => Some(t("elev-partial")),
             Elev::Done => Some(t("elev-done")),
             Elev::Declined => Some(t("elev-declined")),
+            Elev::Failed => Some(t("elev-failed")),
+            Elev::Restart => Some(t("elev-restart")),
         };
         if let Some(text) = elev {
             bar = bar.child(sep()).child(
                 h_flex().flex_none().gap_1p5().child(Icon::new(Ico::Shield).size_3().text_color(p.accent)).child(text),
             );
         }
-        if pr.errors > 0 {
+        // Rights do not help when the folder or its drive is not there.
+        if pr.errors > 0 && !self.root_missing {
             let hint = if cfg!(target_os = "macos") {
                 t("denied-hint-mac")
             } else if heft_core::elevate::active() {
@@ -86,6 +96,9 @@ impl HeftApp {
                     .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
                     .on_click(cx.listener(|this, _, _, cx| this.elevate(cx))),
             );
+        }
+        if let Some(text) = self.opening_text() {
+            bar = bar.child(sep()).child(div().min_w_0().truncate().child(text));
         }
         bar = bar.child(div().flex_1());
         if let Some((total, free)) = self.disk {

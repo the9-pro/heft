@@ -22,9 +22,8 @@ pub fn catalog_path(app: &App) -> PathBuf {
     app.dir.join("codex-catalog.json")
 }
 
-/// Write the locked catalog for this Codex. Err: this version cannot be locked down this way.
-pub fn write_catalog(app: &App, mut cmd: Command) -> Result<(), String> {
-    cmd.args(["debug", "models"]);
+/// Write the locked catalog from what `codex debug models` (`cmd`) prints. Err: this version cannot be locked down this way.
+pub fn write_catalog(app: &App, cmd: Command) -> Result<(), String> {
     let (_, out) = proc::output(cmd, Duration::from_secs(30)).ok_or("codex debug models did not answer")?;
     let mut v: Value = serde_json::from_str(&out).map_err(|e| format!("model catalog: {e}"))?;
     let models = v["models"].as_array_mut().filter(|m| !m.is_empty()).ok_or("model catalog has no models")?;

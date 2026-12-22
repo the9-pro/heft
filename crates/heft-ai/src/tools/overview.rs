@@ -59,10 +59,13 @@ pub fn mix_json(m: &Mix, whole: u64, max_cats: usize) -> (Value, Value) {
 /// Totals, biggest folders two levels down, file types and ages of the scan root or of `path` under it.
 pub fn overview(inner: &crate::hub::Inner, a: &Value) -> Res {
     with_tree(inner, |t, finished| {
-        let root = need_node(t, s(a, "path"))?;
+        let root = need_node(t, path_arg(a, "path"))?;
         if !is_dir(t, root) {
             return Ok(node_row(t, root, None, now_secs()));
         }
+        // One folder can be listed to the end while the scan of the disk still runs. The whole is not
+        // done with its listing: sizes of linked files still move.
+        let finished = finished || root != t.root() && t.is_complete(root);
         let ri = t.get(root);
         let now = now_secs();
         let mut m = Map::new();
@@ -71,6 +74,12 @@ pub fn overview(inner: &crate::hub::Inner, a: &Value) -> Res {
             m.insert("path".into(), json!(path_str(t, root)));
         }
         m.insert("scan_finished".into(), json!(finished));
+        // Without this a new conversation flags the same things again under other titles.
+        let flags: Vec<Value> = inner.state.read().suggestions.iter().filter(|x| !x.dismissed).take(25).map(|x| json!({ "title": x.title, "allocated_text": human(x.bytes) })).collect();
+        if root == t.root() && !flags.is_empty() {
+            m.insert("already_flagged".into(), json!(flags));
+            m.insert("already_flagged_hint".into(), json!("Your flags from earlier. To update one, flag with exactly its title; unflag the ones that no longer apply."));
+        }
         if let Some((total, free)) = heft_core::platform::disk_space(t.root_path()) {
             size_pair(&mut m, "volume_total", total);
             size_pair(&mut m, "volume_free", free);
@@ -105,7 +114,7 @@ pub fn overview(inner: &crate::hub::Inner, a: &Value) -> Res {
 
 pub fn list(inner: &crate::hub::Inner, a: &Value) -> Res {
     with_tree(inner, |t, _| {
-        let id = need_node(t, s(a, "path"))?;
+        let id = need_node(t, path_arg(a, "path"))?;
         if !is_dir(t, id) {
             return Ok(node_row(t, id, None, now_secs()));
         }

@@ -70,7 +70,6 @@ mode-size = الحجم
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = على القرص
 mode-files = الملفات
-mode-percent = النسبة
 
 # Tabs above the table.
 tab-tree = الشجرة
@@ -86,6 +85,9 @@ col-files = الملفات
 col-folders = المجلدات
 # Share of the parent folder, drawn as a bar.
 col-percent = الحصة
+col-percent-tip-size = حصته من المجلد الذي يوجد فيه، حسب الحجم
+col-percent-tip-allocated = حصته من المجلد الذي يوجد فيه، حسب المساحة على القرص
+col-percent-tip-files = حصته من المجلد الذي يوجد فيه، حسب عدد الملفات
 col-modified = آخر تعديل
 col-path = المسار
 col-extension = الامتداد
@@ -93,10 +95,15 @@ col-extension = الامتداد
 table-scanning = جارٍ الفحص…
 table-unreadable = تعذرت قراءة هذا المجلد
 table-unreadable-hint = جرّب مرة أخرى بصلاحيات المسؤول
+table-unreadable-hint-mac = اسمح بالوصول الكامل إلى القرص في إعدادات النظام › الخصوصية والأمان، ثم افحص مرة أخرى
 table-no-match = لا توجد نتائج مطابقة للبحث
 table-empty = هذا المجلد فارغ
+table-missing = لم يُعثر على هذا المجلد
+table-missing-hint = ربما نُقل أو حُذف، أو أن قرصه غير متصل
+table-no-findings = لم يُعلّم المساعد أي شيء هنا
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = جارٍ الحذف…
+table-shared-file = يظهر هذا الملف في عدة أماكن على القرص لكنه مخزَّن مرة واحدة فقط. وقد حُسب حجمه في مكان واحد منها.
 panel-after-scan = متاح عند انتهاء الفحص
 panel-empty = لا يوجد ما يُعرض هنا
 
@@ -142,6 +149,7 @@ status-files = الملفات
 status-folders = المجلدات
 status-size = الحجم
 status-allocated = على القرص
+status-system-volumes = يستخدم macOS نفسه { $size } أخرى لملفات بدء التشغيل والذاكرة. كما أن المساحة التي تشغلها اللقطات المحلية غير محسوبة.
 status-time = الوقت
 # Scan speed.
 status-rate = { $n } ملف/ث
@@ -149,6 +157,7 @@ elev-waiting = بانتظار موافقة المسؤول…
 elev-queued = ستُقرأ المجلدات المحمية عند انتهاء الفحص
 elev-reading = جارٍ قراءة المجلدات المحمية…
 elev-done = تمت قراءة المجلدات المحمية
+elev-partial = لا تزال بعض المجلدات محمية
 elev-declined = تم رفض صلاحيات المسؤول
 # Folders the scan was not allowed to read.
 denied-count = { $n } بلا إذن وصول
@@ -187,6 +196,8 @@ remove-trash-ok-mac = نقل إلى سلة المهملات
 remove-delete-ok = حذف
 remove-cannot-undo = لا يمكن التراجع عن هذا الإجراء.
 remove-self-warning = يحتوي هذا العنصر على Heft نفسه، وسيتوقف عن العمل بعد الإزالة.
+remove-shared-note = بعض هذه الملفات مستخدمة أيضًا من مجلدات أخرى، لذا قد تتحرر مساحة أقل من حجمها.
+remove-last-copy-warning = بحسب ما يراه Heft، لن تبقى أي نسخة من العناصر المحددة.
 remove-nothing = لا يوجد ما يُزال: هذه المسارات لم تعد في نتيجة الفحص
 remove-items = { $n ->
     [zero] { $n } عنصر
@@ -199,6 +210,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = تعذّر التنفيذ: { $error }
 internal-error = خطأ داخلي: { $error }. يواصل Heft العمل، والتفاصيل في { $log }
+crash-closed = أُغلق Heft بسبب خطأ. التفاصيل في { $log }
+crash-no-start = تعذّر تشغيل Heft: { $error }. التفاصيل في { $log }
+crash-folder-left-out = أُغلق Heft بسبب خطأ أثناء عرض { $folder }، فبدأ التشغيل بدون ذلك المجلد. التفاصيل في { $log }
+mac-menu-about = حول Heft
+mac-menu-hide = إخفاء Heft
+mac-menu-hide-others = إخفاء الآخرين
+mac-menu-show-all = إظهار الكل
+mac-menu-quit = إنهاء Heft
+mac-menu-edit = تحرير
+mac-menu-undo = تراجع
+mac-menu-redo = إعادة
+mac-menu-cut = قص
+mac-menu-copy = نسخ
+mac-menu-paste = لصق
+mac-menu-select-all = تحديد الكل
+mac-menu-window = نافذة
+mac-menu-minimize = تصغير
+mac-menu-close = إغلاق النافذة
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -220,6 +249,9 @@ version-tip = النسخة { $build } · حول البرنامج والتحدي�
 version-new-tip = يتوفر إصدار جديد: { $version }
 # Small button in the title bar.
 version-restart = يتوفر إصدار جديد: أعد التشغيل
+version-restarting = جارٍ إعادة التشغيل…
+version-restart-waiting = سيُعاد تشغيل Heft عند انتهاء الإزالة…
+version-restart-failed = لم يبدأ الإصدار الجديد: { $error }. تواصل هذه النافذة العمل. وإذا لم يُفتح Heft في المرة القادمة، فنزّله من جديد من صفحة الإصدار.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -235,10 +267,12 @@ upd-check-now = تحقق الآن
 upd-up-to-date = لديك أحدث إصدار من Heft.
 # $error explains why, often in English (network messages).
 upd-check-failed = تعذّر التحقق من التحديثات: { $error }
+upd-check-failing = آخر تحقق ناجح من التحديثات: { $ago }. وفشل التحقق الأخير: { $error }
 upd-new-version = يتوفر إصدار جديد: { $version }
 # $done and $total are sizes.
 upd-downloading = جارٍ التنزيل والتحقق من التوقيع… { $done } / { $total }
 upd-installed = تم تثبيت الإصدار { $version }
+upd-replaced = يوجد إصدار أحدث مثبّت بالفعل
 upd-restart-hint = أعد تشغيل Heft لاستخدامه. سيُفتح المجلد نفسه من جديد.
 upd-restart = إعادة التشغيل
 upd-failed = لم يتم تثبيت التحديث
@@ -319,6 +353,7 @@ ai-can-free = يمكن تحريره
 ai-nothing-yet = لم توضع أي علامة بعد. يفحص المساعد نتيجة الفحص هذه ويقترح ما يمكن إزالته بأمان، لكنه لا يحذف شيئًا بنفسه.
 # Main button: the standard analysis.
 ai-analyze = تحليل هذا القرص
+ai-analyze-via = يعمل عبر { $via }. تُرسل إليه أسماء المجلدات والملفات التي يقرؤها.
 # Under the big number of what can be freed.
 ai-safe-and-probably = آمن وغالبًا آمن
 ai-what-takes = ما الذي يشغل المساحة
@@ -350,13 +385,19 @@ ai-card-more = { $n ->
     [many] و{ $n } عنصرًا أصغر
    *[other] و{ $n } عنصر أصغر
 }
+ai-card-read-more = المزيد
+ai-card-less = أقل
 ai-card-show = إظهار
 ai-card-ask = اسأل المساعد
 ai-card-hide = إخفاء
+ai-group-hidden = المخفية
+ai-card-restore = إظهار مرة أخرى
 # Status texts.
 ai-status-offline = المساعد غير متاح
 ai-status-starting = جارٍ تشغيل المساعد
 ai-status-nokey = أضف مفتاح DeepSeek في إعدادات المساعد
+ai-status-nokey-api = أضف مفتاح { $provider } في إعدادات المساعد
+ai-waiting = سيبدأ فور أن يصبح المساعد جاهزًا
 ai-status-failed = تعذّر الحصول على الإجابة
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -381,6 +422,7 @@ chat-opening = جارٍ فتح المحادثة…
 chat-intro-title = كيف يمكنني مساعدتك؟
 chat-intro-body = يرى المساعد نتيجة هذا الفحص: أحجام المجلدات وأنواع الملفات وأعمارها. يقترح فقط، أما الحذف فيبقى دائمًا بنقرتك أنت.
 chat-queue-held = رسالة في الانتظار ولم تُرسل: تم إيقاف الإجابة
+chat-queue-unsent = في الانتظار، لم تُرسل بعد
 chat-queue-waiting = في الانتظار: ستُرسل بعد الإجابة
 chat-send = إرسال
 # Small button: put the queued message into the running answer.
@@ -392,6 +434,10 @@ chat-stopped = تم الإيقاف
 chat-compacting = جارٍ تقصير ذاكرة المحادثة…
 chat-compacted = تم تقصير ذاكرة المحادثة
 chat-compact-failed = تعذّر تقصير ذاكرة المحادثة
+chat-not-saved = لم تُحفظ بعد ({ $error }). يواصل Heft المحاولة. وإذا أغلقته الآن فقد تضيع هذه المحادثة أو المفتاح الجديد.
+chat-open-failed = تعذّر فتح هذه المحادثة: { $error }
+chat-open-elsewhere = هذه المحادثة مفتوحة في نافذة Heft أخرى. تابعها هناك.
+chat-changed-elsewhere = استُكملت هذه المحادثة في نافذة Heft أخرى. أعد تشغيل Heft لفتحها هنا.
 # Labels in the developer details of a tool call.
 chat-tool = الأداة
 chat-request = الطلب
@@ -409,6 +455,19 @@ err-other-body = لم يتمكن المساعد من إكمال هذه الإج�
 err-retry = حاول مرة أخرى
 err-details = تفاصيل للمطورين
 err-hide-details = إخفاء التفاصيل
+err-provider-any = خدمة الذكاء الاصطناعي
+err-nokey-title-api = يحتاج المساعد إلى مفتاح { $provider }
+err-key-refused-title = لم يقبل { $provider } المفتاح
+err-key-refused-body = الصق المفتاح الصحيح في إعدادات المساعد.
+err-balance-title = لا يوجد رصيد في الحساب لدى { $provider }
+err-balance-body = اشحن الحساب من موقع الخدمة ثم حاول مرة أخرى.
+err-balance-action = شحن الرصيد
+err-limit-title = لا يستطيع { $who } الإجابة الآن
+err-limit-body = استُنفد الحد المسموح أو أن الخدمة مشغولة. انتظر قليلًا ثم حاول مرة أخرى.
+err-network-title-api = لا يوجد اتصال بـ { $provider }
+err-signin-title = يجب تسجيل الدخول إلى { $agent } من جديد
+err-signin-body = افتح { $agent } وسجّل الدخول ثم حاول مرة أخرى.
+err-agent-title = تعذّرت إجابة { $agent }
 
 ## The assistant: list of chats and settings
 
@@ -432,6 +491,13 @@ settings-key-ok = المفتاح يعمل.
 settings-key-ok-balance = المفتاح يعمل. الرصيد: { $balance }
 settings-key-rejected = لم يقبل DeepSeek هذا المفتاح. أزله والصق المفتاح الصحيح.
 settings-key-offline = تعذّر الاتصال بـ DeepSeek للتحقق من المفتاح، لكنه محفوظ.
+settings-key-no-balance = المفتاح يعمل، لكن لا يوجد رصيد في الحساب ({ $balance }). اشحنه وإلا فستفشل الأسئلة.
+settings-key-not-stored = تعذّر حفظ المفتاح: { $error }
+settings-key-unreadable = تعذّرت قراءة المفتاح المحفوظ سابقًا. الصقه من جديد.
+settings-key-change-lost = لم يُحفظ آخر تغيير في مفتاح API ({ $error }) وسيضيع عند إغلاق Heft. افتح إعدادات المساعد، وأزل المفتاح، ثم أدخله من جديد. وإذا طلب macOS الإذن بالوصول إلى سلسلة المفاتيح فاسمح به.
+settings-key-none = يعمل بدون مفتاح
+settings-key-optional = اتركه فارغًا إذا كان الخادم لا يحتاج إلى مفتاح.
+settings-engine-failed = لم يبدأ هذا الجزء من المساعد، لذا لا يمكن استخدام المفتاح الآن. أعد تشغيل Heft للمحاولة من جديد. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = احصل على مفتاح من platform.deepseek.com
 settings-model = النموذج
@@ -532,8 +598,13 @@ detect-old-downloads-title = برامج تثبيت وصور أقراص قديم�
 detect-old-downloads-consequence = نزّلها مرة أخرى إن احتجت إلى إعادة التثبيت
 detect-big-old-title = ملفات كبيرة لم تُمس منذ أكثر من سنة
 detect-big-old-consequence = يعتمد على الملف: راجع كل واحد منها
-detect-duplicates-title = ملفات كبيرة يبدو أنها مكررة
-detect-duplicates-consequence = الاسم والحجم نفسهما في مجلدات مختلفة؛ احتفظ بنسخة واحدة (لم تُقارن المحتويات)
+detect-extra-copies-title = ملفات كبيرة تبدو نسخًا زائدة
+detect-extra-copies-consequence = تبقى نسخة واحدة من كل ملف؛ قورنت الأسماء والأحجام فقط، لذا افتح الملف قبل إزالته
+detect-last-copies-consequence = لبعض هذه الملفات لم يجد Heft نسخة ستبقى؛ قورنت الأسماء والأحجام فقط، لذا تأكد من وجود نسخة أخرى لديك قبل إزالتها
+detect-old-archives-title = أرشيفات قديمة في التنزيلات
+detect-old-archives-consequence = قد تكون النسخة الوحيدة من صور أو نسخ احتياطية أو عمل: انظر داخلها أولًا
+detect-win-update-title = تحديثات Windows المنزَّلة
+detect-win-update-consequence = ينزّل Windows التحديثات التي لا يزال يحتاج إليها مرة أخرى
 detect-recycle-title = سلة المحذوفات
 detect-recycle-title-mac = سلة المهملات
 detect-recycle-consequence = لا يمكن استرجاع الملفات المحذوفة بعد ذلك
@@ -603,6 +674,8 @@ settings-agent-note = يعمل باشتراكك في { $agent } وبحدوده. 
 settings-provider = المزوّد
 settings-provider-custom = متوافق مع OpenAI
 settings-api-base = العنوان (base URL)، Enter للحفظ
+settings-api-base-bad = لا يمكن استخدام هذا العنوان. ابدأه بـ https://. أما عنوان http:// فيعمل لهذا الكمبيوتر وشبكتك المحلية فقط.
+settings-api-base-missing = اكتب عنوان الخادم أولًا، مثل http://localhost:11434/v1.
 settings-api-model = النموذج، Enter للحفظ
 settings-api-key = مفتاح { $provider }
 settings-api-key-store-win = يُحفظ مشفّرًا لمستخدم Windows هذا (DPAPI)؛ لا يُعرض مرة أخرى ولا يُرسل إلى أي جهة سوى { $provider }.
@@ -619,3 +692,72 @@ settings-models-refresh = تحديث القائمة
 settings-models-refreshing = جارٍ تحديث القائمة…
 settings-models-more = نماذج أخرى: { $n }. ابحث أدناه (Enter للاختيار)
 settings-model-use = استخدام «{ $name }»
+drive-reading = جارٍ القراءة…
+drive-unavailable = غير متاح الآن
+opening-folder = جارٍ فتح { $path }…
+elev-failed = لم تبدأ صلاحيات المسؤول. حاول مرة أخرى
+elev-restart = أعد تشغيل Heft لإكمال التحديث ثم حاول مرة أخرى
+item-gone = هذا العنصر لم يعد على القرص. أُزيل من القائمة
+remove-admin-title = مطلوب صلاحيات المسؤول
+remove-admin-trash = لا يسمح Windows لـ Heft بإزالة هذا دون صلاحيات المسؤول. هل تنقله إلى سلة المحذوفات بصلاحيات المسؤول؟
+remove-admin-delete = لا يسمح Windows لـ Heft بإزالة هذا دون صلاحيات المسؤول. هل تحذفه نهائيًا بصلاحيات المسؤول؟ لا يمكن التراجع عن هذا الإجراء.
+remove-admin-ok = إزالة بصلاحيات المسؤول
+remove-other-disk = لم تتم الإزالة: يؤدي هذا المجلد إلى قرص آخر أو إلى مجلد نظام، وكان كل ما فيه سيُحذف. لم يحسب Heft محتوياته
+refused-bin-name = لا يستطيع Windows وضع هذا في سلة المحذوفات بسبب اسمه أو اسم أحد المجلدات التي يوجد فيها. لإزالته انقر عليه بزر الماوس الأيمن واختر «حذف نهائي»
+refused-shell-name = لا يستطيع Windows فتح هذا: اسمه أو اسم أحد المجلدات التي يوجد فيها ينتهي بنقطة أو مسافة، أو محجوز للنظام
+refused-unclear-name = يحتوي الاسم على أحرف لا يستطيع Windows التعامل معها، أو لا يمكن تمييزه عن عنصر آخر هنا. لم يتغير شيء
+refused-mount = قرص آخر متصل داخل هذا المجلد: { $path }. افصله أولًا، وإلا سيُحذف كل ما عليه
+refused-mac-trash = الخطأ: { $error } إذا لم يسمح macOS لـ Heft بإزالة هذا العنصر، فانقله إلى سلة المهملات من Finder
+err-setup-title = لا يستطيع المساعد البدء
+err-setup-settings = فتح الإعدادات
+agent-missing = لم يُعثر على { $agent } في هذا الكمبيوتر. ثبّته وسجّل الدخول، ثم حاول مرة أخرى، أو اختر خيارًا آخر في الإعدادات.
+agent-signed-out = لم يُسجَّل الدخول إلى { $agent }. افتح { $agent } مرة واحدة وسجّل الدخول، ثم حاول مرة أخرى، أو اختر خيارًا آخر في الإعدادات.
+snapshot-lost = المجلد غير متاح
+snapshot-lost-tip = تعذّرت قراءة المجلد: ربما فُصل قرصه. صِل القرص ثم اضغط F5؛ وإلى ذلك الحين يُعرض آخر فحص.
+remove-size-folder = { $n ->
+    [zero] { $size } على القرص، { $n } ملف
+    [one] { $size } على القرص، ملف واحد
+    [two] { $size } على القرص، ملفان
+    [few] { $size } على القرص، { $n } ملفات
+    [many] { $size } على القرص، { $n } ملفًا
+   *[other] { $size } على القرص، { $n } ملف
+}
+remove-warn-system = يحتاج النظام وبرامجك إلى هذا المجلد. وبدونه قد تتوقف عن العمل.
+remove-warn-system-file = يدير النظام هذا الملف بنفسه. لا تحذفه يدويًا.
+remove-warn-git = يُحفظ هنا سجل مشروع. وكل ما لم يُرفع إلى مكان آخر من العمل سيضيع.
+remove-warn-browser = تُحفظ هنا العلامات المرجعية وكلمات المرور والسجل وعمليات تسجيل الدخول الخاصة بمتصفحك.
+remove-warn-installer = تحتاج البرامج المثبّتة إلى هذا لإصلاحها وتحديثها وإزالتها.
+remove-warn-keep = ينصح Heft بإبقاء هذا المجلد: ما زال هناك ما يحتاج إليه.
+remove-binned = نُقل { $size } إلى سلة المحذوفات. تتحرر المساحة عند إفراغ السلة.
+remove-binned-mac = نُقل { $size } إلى سلة المهملات. تتحرر المساحة عند إفراغ سلة المهملات.
+remove-bin-open = فتح سلة المحذوفات
+remove-bin-open-mac = فتح سلة المهملات
+remove-bin-refuse = هذا موجود بالفعل في سلة المحذوفات. أفرغ السلة لتحرير المساحة.
+remove-bin-refuse-mac = هذا موجود بالفعل في سلة المهملات. أفرغ سلة المهملات لتحرير المساحة.
+ai-bin-hint = أفرغ سلة المحذوفات لتحرير هذه المساحة.
+ai-bin-hint-mac = أفرغ سلة المهملات لتحرير هذه المساحة.
+remove-failed = لم تتم الإزالة: { $n } من { $total }
+remove-partial = ربما حُذفت بعض ملفاته بالفعل ({ $error }). أعد الفحص لترى ما تبقى.
+remove-at-least = { $size } على الأقل
+remove-uncounted-warning = لم يحسب Heft كل ما في الداخل: سيُزال أكثر مما هو معروض.
+refused-protected = هذا قرص كامل، أو مجلد يحتوي على Windows أو البرامج المثبّتة أو ملفات تعريف المستخدمين. لا يزيل Heft ذلك بصلاحيات المسؤول. لم يتغير شيء
+remove-admin-needed = عناصر تحتاج إزالتها إلى صلاحيات المسؤول: { $n }
+remove-admin-continue = متابعة…
+remove-failed-internal = خطأ داخلي
+ai-removing = جارٍ إزالة { $n } من { $total }…
+close-removing = { $n ->
+    [zero] لا يزال { $n } عنصر قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+    [one] لا يزال عنصر واحد قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+    [two] لا يزال عنصران قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+    [few] لا تزال { $n } عناصر قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+    [many] لا يزال { $n } عنصرًا قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+   *[other] لا يزال { $n } عنصر قيد الإزالة. سيُغلق Heft عند الانتهاء. أغلقه مرة أخرى للإغلاق فورًا.
+}
+restart-removing = { $n ->
+    [zero] لا يزال { $n } عنصر قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+    [one] لا يزال عنصر واحد قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+    [two] لا يزال عنصران قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+    [few] لا تزال { $n } عناصر قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+    [many] لا يزال { $n } عنصرًا قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+   *[other] لا يزال { $n } عنصر قيد الإزالة. سيُعاد تشغيل Heft عند الانتهاء.
+}

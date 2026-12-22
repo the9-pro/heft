@@ -135,7 +135,10 @@ impl HeftApp {
                                 } else if cmd == "search" || cmd == "type" || cmd == "model-search" {
                                     let _ = this.update(cx, |a, cx| {
                                         if cmd == "search" {
+                                            // `set_value` tells nobody about the change.
                                             a.filter.update(cx, |s, cx| s.set_value(arg.clone(), window, cx));
+                                            a.filter_text = heft_core::fold_name(&arg);
+                                            a.refilter(cx);
                                         } else if cmd == "model-search" {
                                             a.ai.cu.agent_model_input.update(cx, |s, cx| s.set_value(arg.clone(), window, cx));
                                             a.touch(crate::app::P_AI, cx);
@@ -224,7 +227,7 @@ impl HeftApp {
             "view" => {
                 self.open_ai_panel(cx);
                 match arg {
-                    "insights" => self.ai.chat = false,
+                    "insights" => self.ai_close_chat(cx),
                     "chats" => {
                         self.ai.chat = true;
                         self.ai.cu.sheet = Sheet::Chats;

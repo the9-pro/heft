@@ -14,10 +14,11 @@
 #[cfg(windows)]
 use super::client;
 use crate::scan::privileged::{Lister, root_path};
-use crate::scan::{Ctx, Listing, NativePath};
+use crate::scan::{Ctx, Listing, NativePath, StopOnPanic, guard_listing};
 use crate::tree::{Added, F_ERROR, F_PENDING, F_REMOVED, K_DIR, Tree};
 use crate::{NodeId, Scan};
 use parking_lot::{Condvar, Mutex, RwLock};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -29,11 +30,8 @@ const HOLD_ENTRIES: usize = 512;
 /// Failed directories reset per write-lock hold.
 const PREPARE_BATCH: usize = 64;
 
-/// Directory, how to open it, and whether it is listed with the fresh
-/// hard-link set: the files of a dropped partial listing are in the scan's
-/// own set already and would all come back as repeated links of 0 bytes.
-/// (A file linked from both a re-read and an untouched directory is then
-/// counted twice; the helper path has the same trade-off.)
+/// Directory, how to open it, and whether it is listed with the forked
+/// context: its linked sub-directories were seen in the dropped partial listing.
 type Job = (NodeId, NativePath, bool);
 
 /// False when nothing was started.
@@ -44,28 +42,81 @@ pub(crate) fn start(scan: &Scan) -> bool {
     let (tree, ctx) = (scan.tree().clone(), scan.ctx().clone());
     let shared = ctx.shared.clone();
     // One pass at a time, and only once the scan itself is over.
-    if !shared.finished.swap(false, Ordering::AcqRel) {
-        return false;
+    {
+        let mut pass = shared.pass.lock();
+        if !shared.finished.swap(false, Ordering::AcqRel) {
+            return false;
+        }
+        *pass = Some(Instant::now());
     }
     // A cancelled scan left its unlisted directories marked as failed: they are picked up as well.
     shared.cancelled.store(false, Ordering::Relaxed);
     std::thread::Builder::new()
         .name("heft-rescan".into())
         .spawn(move || {
-            let t0 = Instant::now();
-            let jobs = prepare(&tree, &ctx);
-            if !jobs.is_empty() {
-                run(jobs, &tree, &ctx);
+            let done = catch_unwind(AssertUnwindSafe(|| {
+                let jobs = prepare(&tree, &ctx);
+                if !jobs.is_empty() {
+                    run(jobs, &tree, &ctx);
+                }
+                // Even without jobs: a scan stopped at its very end left names to settle.
+                ctx.settle_links(&tree);
+            }));
+            if done.is_err() {
+                shared.cancelled.store(true, Ordering::Relaxed);
             }
             if shared.cancelled.load(Ordering::Relaxed) {
-                Tree::mark_unlisted(&tree);
+                // Still not read, so they count as failed: the status bar offers to go on.
+                shared.errors.fetch_add(Tree::mark_unlisted(&tree), Ordering::Relaxed);
             }
-            shared.elapsed_ms.fetch_add(t0.elapsed().as_millis() as u64, Ordering::Relaxed);
-            shared.finished.store(true, Ordering::Release);
+            {
+                let mut pass = shared.pass.lock();
+                let took = pass.take().map_or(0, |since| since.elapsed().as_millis() as u64);
+                shared.elapsed_ms.fetch_add(took, Ordering::Relaxed);
+                shared.finished.store(true, Ordering::Release);
+            }
             tree.write().generation += 1;
         })
         .expect("spawn rescan thread");
     true
+}
+
+/// How to open a directory of the tree. From the names as they are: a Win32
+/// path would lose a trailing dot or space and open the neighbour.
+#[cfg(windows)]
+fn dir_path(t: &Tree, id: NodeId, ctx: &Ctx) -> NativePath {
+    let NativePath::Path(root) = &ctx.root else { return root_path(&t.path(id)) };
+    let mut path = root.clone();
+    for name in t.names_to(id) {
+        if path.last() != Some(&(b'\\' as u16)) {
+            path.push(b'\\' as u16);
+        }
+        path.extend(name.encode_utf16());
+    }
+    NativePath::Path(path)
+}
+
+#[cfg(not(windows))]
+fn dir_path(t: &Tree, id: NodeId, _: &Ctx) -> NativePath {
+    root_path(&t.path(id))
+}
+
+/// A name the tree could not keep exactly: look the real one up, or open
+/// nothing rather than a neighbour that is really called so.
+#[cfg(windows)]
+fn find_lost_name(path: &mut NativePath) {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let NativePath::Path(p) = path else { return };
+    if !p.contains(&0xFFFD) {
+        return;
+    }
+    // `\??\C:\...` and `\\?\C:\...` differ in the second character.
+    p[1] = b'\\' as u16;
+    let real = crate::platform::names::exact(std::ffi::OsString::from_wide(p).as_ref());
+    *p = real.map(|r| r.as_os_str().encode_wide().collect()).unwrap_or_default();
+    if let Some(c) = p.get_mut(1) {
+        *c = b'?' as u16;
+    }
 }
 
 /// Turn every failed directory back into a pending one and return the jobs.
@@ -116,9 +167,13 @@ fn prepare(tree: &RwLock<Tree>, ctx: &Ctx) -> Vec<Job> {
                 p.unfinished += 1;
                 cur = p.parent;
             }
-            jobs.push((NodeId(id), root_path(&t.path(NodeId(id))), partial));
+            jobs.push((NodeId(id), dir_path(&t, NodeId(id), ctx), partial));
         }
         t.generation += 1;
+    }
+    #[cfg(windows)]
+    for (_, path, _) in &mut jobs {
+        find_lost_name(path);
     }
     // Every failure is being retried; the ones that fail again are counted again.
     shared.errors.store(0, Ordering::Relaxed);
@@ -146,6 +201,7 @@ fn run(jobs: Vec<Job>, tree: &RwLock<Tree>, ctx: &Ctx) {
     std::thread::scope(|s| {
         for _ in 0..THREADS {
             s.spawn(|| {
+                let _guard = StopOnPanic(shared);
                 let (mut own, mut fresh_lister): (Option<Lister>, Option<Lister>) = (None, None);
                 loop {
                     let (dir, path, fresh) = {
@@ -161,23 +217,29 @@ fn run(jobs: Vec<Job>, tree: &RwLock<Tree>, ctx: &Ctx) {
                             cv.wait_for(&mut w, Duration::from_millis(50));
                         }
                     };
-                    let mut listing = Listing::default();
-                    #[cfg(windows)]
-                    if remote {
-                        match client::list_dir(ctx, &path) {
-                            Ok(l) => listing = l,
-                            // The helper went away.
-                            Err(_) => listing.error = true,
+                    let listing = guard_listing(|listing| {
+                        #[cfg(windows)]
+                        if remote {
+                            match client::list_dir(ctx, &path) {
+                                Ok(l) => *listing = l,
+                                // The helper went away.
+                                Err(_) => listing.error = true,
+                            }
                         }
-                    }
-                    #[cfg(not(windows))]
-                    let remote = false;
-                    if !remote {
-                        let (lister, lctx) = if fresh { (&mut fresh_lister, &fresh_ctx) } else { (&mut own, ctx) };
-                        lister.get_or_insert_with(|| Lister::new(lctx)).list(&path, lctx, &mut listing);
-                    }
+                        #[cfg(not(windows))]
+                        let remote = false;
+                        if !remote {
+                            let (lister, lctx) = if fresh { (&mut fresh_lister, &fresh_ctx) } else { (&mut own, ctx) };
+                            lister.get_or_insert_with(|| Lister::new(lctx)).list(&path, lctx, listing);
+                        }
+                    });
+                    let mut listing = listing.unwrap_or_else(|| {
+                        (own, fresh_lister) = (None, None);
+                        Listing { error: true, ..Default::default() }
+                    });
                     let n = listing.entries.len();
                     let first = ctx.reserve(n);
+                    ctx.claim_links(first, &mut listing);
                     let mut added = Added::default();
                     // The directory node exists: its parent was applied before this job was queued.
                     let mut at = 0;

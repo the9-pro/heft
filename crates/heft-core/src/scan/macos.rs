@@ -5,14 +5,20 @@
 //! attribute_set_t of returned attributes (5 x u32), then ATTR_CMN_ERROR
 //! (u32, only when returned), then the other returned attributes in bit
 //! order: common (NAME attrreference, DEVID i32, OBJTYPE u32, MODTIME
-//! timespec, FILEID u64), then dir (MOUNTSTATUS u32), then file (LINKCOUNT u32, TOTALSIZE i64,
-//! ALLOCSIZE i64). Attributes that were not returned take no space.
+//! timespec, FILEID u64), then dir (LINKCOUNT u32, MOUNTSTATUS u32), then file
+//! (LINKCOUNT u32, TOTALSIZE i64, ALLOCSIZE i64). Attributes that were not
+//! returned take no space.
 //! attrreference offsets are relative to the attrreference itself.
+//!
+//! Folders that exist only in the cloud (iCloud Drive and the other file
+//! providers) stay as they are: opening one would make the system fetch its
+//! contents, so the listing threads turn that off and get EDEADLK instead.
 
+use super::links::NO_ID;
 use super::prof::ListerProf;
 use super::{Ctx, Listing};
 use crate::NodeKind;
-use std::ffi::{CString, c_int, c_void};
+use std::ffi::{CStr, CString, c_int, c_void};
 use std::path::Path;
 
 pub type NativePath = Vec<u8>;
@@ -31,8 +37,14 @@ const ATTR_CMN_MODTIME: u32 = 0x0000_0400;
 const ATTR_CMN_FILEID: u32 = 0x0200_0000;
 const ATTR_CMN_ERROR: u32 = 0x2000_0000;
 const ATTR_CMN_RETURNED_ATTRS: u32 = 0x8000_0000;
-const ATTR_DIR_MOUNTSTATUS: u32 = 0x0000_0008;
+const ATTR_DIR_LINKCOUNT: u32 = 0x0000_0001;
+const ATTR_DIR_MOUNTSTATUS: u32 = 0x0000_0004;
+/// The directory is a mount point, or an automount trigger that would mount
+/// something when it is opened.
 const DIR_MNTSTATUS_MNTPOINT: u32 = 0x0000_0001;
+const DIR_MNTSTATUS_TRIGGER: u32 = 0x0000_0002;
+const ATTR_VOL_INFO: u32 = 0x8000_0000;
+const ATTR_VOL_SPACEUSED: u32 = 0x0080_0000;
 const ATTR_FILE_LINKCOUNT: u32 = 0x0000_0001;
 const ATTR_FILE_TOTALSIZE: u32 = 0x0000_0002;
 const ATTR_FILE_ALLOCSIZE: u32 = 0x0000_0004;
@@ -43,6 +55,14 @@ const VLNK: u32 = 5;
 
 /// The data volume, mounted below the sealed system volume.
 const DATA_VOLUME: &[u8] = b"/System/Volumes/Data";
+/// Volumes of the same container that a scan of "/" leaves out. Their files
+/// share blocks, so adding the files up would give far more than they use.
+const SYSTEM_VOLUMES: [&CStr; 3] = [c"/System/Volumes/Preboot", c"/System/Volumes/VM", c"/System/Volumes/Update"];
+
+// setiopolicy_np(3), sys/resource.h.
+const IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES: c_int = 3;
+const IOPOL_SCOPE_THREAD: c_int = 1;
+const IOPOL_MATERIALIZE_DATALESS_FILES_OFF: c_int = 1;
 
 #[repr(C)]
 struct AttrList {
@@ -57,6 +77,75 @@ struct AttrList {
 
 unsafe extern "C" {
     fn getattrlistbulk(dirfd: c_int, attr_list: *mut c_void, attr_buf: *mut c_void, attr_buf_size: usize, options: u64) -> c_int;
+    fn setiopolicy_np(iotype: c_int, scope: c_int, policy: c_int) -> c_int;
+}
+
+/// Space the system volumes beside "/" use, as the volumes themselves say.
+pub fn system_volumes_used() -> u64 {
+    #[repr(C, packed(4))]
+    struct Reply {
+        length: u32,
+        used: i64,
+    }
+    let used = |mount: &CStr| {
+        let mut al = AttrList {
+            bitmapcount: ATTR_BIT_MAP_COUNT,
+            reserved: 0,
+            commonattr: 0,
+            volattr: ATTR_VOL_INFO | ATTR_VOL_SPACEUSED,
+            dirattr: 0,
+            fileattr: 0,
+            forkattr: 0,
+        };
+        let mut r = Reply { length: 0, used: 0 };
+        let ok = unsafe { libc::getattrlist(mount.as_ptr(), (&raw mut al).cast(), (&raw mut r).cast(), size_of::<Reply>(), 0) } == 0;
+        if ok && r.length as usize == size_of::<Reply>() { r.used.max(0) as u64 } else { 0 }
+    };
+    SYSTEM_VOLUMES.iter().map(|m| used(m)).sum()
+}
+
+fn errno() -> c_int {
+    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+/// Open a directory for listing. A path longer than PATH_MAX is refused as a
+/// whole and is opened piece by piece.
+fn open_dir(path: &[u8]) -> Result<c_int, c_int> {
+    // The limit counts the terminating NUL.
+    let max = libc::PATH_MAX as usize;
+    let mut at = libc::AT_FDCWD;
+    let mut rest = path;
+    loop {
+        let cut = if rest.len() < max {
+            rest.len()
+        } else {
+            rest[..max].iter().rposition(|&c| c == b'/').filter(|&i| i > 0).unwrap_or(rest.len())
+        };
+        let (fd, err) = match CString::new(&rest[..cut]) {
+            Ok(c) => (unsafe { libc::openat(at, c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) }, errno()),
+            Err(_) => (-1, libc::EINVAL),
+        };
+        if at != libc::AT_FDCWD {
+            unsafe { libc::close(at) };
+        }
+        if fd < 0 {
+            return Err(err);
+        }
+        rest = rest[cut..].strip_prefix(b"/").unwrap_or(&rest[cut..]);
+        if rest.is_empty() {
+            return Ok(fd);
+        }
+        at = fd;
+    }
+}
+
+/// A directory that could not be listed: it is only in the cloud, or an error.
+fn failed(err: c_int, out: &mut Listing) {
+    if err == libc::EDEADLK {
+        out.boundary = true;
+    } else {
+        out.error = true;
+    }
 }
 
 pub fn root_path(p: &Path) -> NativePath {
@@ -96,6 +185,8 @@ fn rd_u64(b: &[u8], off: usize) -> u64 {
 
 impl Lister {
     pub fn new(ctx: &Ctx) -> Self {
+        // Only for this thread: everything else in the app opens files as usual.
+        unsafe { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF) };
         let (mut firmlinks, mut firm_targets) = (Vec::new(), Vec::new());
         if ctx.root_is_slash {
             // Lines of "/Users<TAB>Users": path, then its place on the data volume.
@@ -119,20 +210,17 @@ impl Lister {
     }
 
     pub fn list(&mut self, path: &NativePath, ctx: &Ctx, out: &mut Listing) {
-        let Ok(c) = CString::new(path.clone()) else {
-            out.error = true;
-            return;
+        let fd = match open_dir(path) {
+            Ok(fd) => fd,
+            Err(err) => {
+                failed(err, out);
+                return;
+            }
         };
-        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
-        if fd < 0 {
-            out.error = true;
-            return;
-        }
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         let dir_dev = if unsafe { libc::fstat(fd, &mut st) } == 0 { st.st_dev as i64 } else { -1 };
-        // Some mounted volumes (/System/Volumes/Preboot, disk images) do not
-        // report a mount status in their parent's listing; the device of the
-        // opened directory tells.
+        // A second guard after the mount status in the parent's listing: the
+        // device of the opened directory.
         if !ctx.cross_filesystems && !self.devices.contains(&dir_dev) {
             out.boundary = true;
             unsafe { libc::close(fd) };
@@ -149,7 +237,7 @@ impl Lister {
                 | ATTR_CMN_MODTIME
                 | ATTR_CMN_FILEID,
             volattr: 0,
-            dirattr: ATTR_DIR_MOUNTSTATUS,
+            dirattr: ATTR_DIR_LINKCOUNT | ATTR_DIR_MOUNTSTATUS,
             fileattr: ATTR_FILE_LINKCOUNT | ATTR_FILE_TOTALSIZE | ATTR_FILE_ALLOCSIZE,
             forkattr: 0,
         };
@@ -163,7 +251,7 @@ impl Lister {
                 getattrlistbulk(fd, (&raw mut al).cast(), self.buf.as_mut_ptr().cast(), BUF_BYTES, 0)
             };
             if n < 0 {
-                out.error = true;
+                failed(errno(), out);
                 break;
             }
             if n == 0 {
@@ -220,11 +308,16 @@ impl Lister {
             ino = rd_u64(e, p);
             p += 8;
         }
+        let mut dir_links = 1;
+        if dir & ATTR_DIR_LINKCOUNT != 0 {
+            dir_links = rd_u32(e, p);
+            p += 4;
+        }
         // The entry carries the covered directory's DEVID, so mount points are
         // only recognisable by their mount status.
         let mut mountpoint = false;
         if dir & ATTR_DIR_MOUNTSTATUS != 0 {
-            mountpoint = rd_u32(e, p) & DIR_MNTSTATUS_MNTPOINT != 0;
+            mountpoint = rd_u32(e, p) & (DIR_MNTSTATUS_MNTPOINT | DIR_MNTSTATUS_TRIGGER) != 0;
             p += 4;
         }
         let mut nlink = 1;
@@ -260,16 +353,14 @@ impl Lister {
                     && (firmlink
                         || (dev == dir_dev && !mountpoint)
                         || ctx.cross_filesystems
-                        || (ctx.root_is_slash && child == DATA_VOLUME));
+                        || (ctx.root_is_slash && child == DATA_VOLUME))
+                    // Dated HFS+ Time Machine backups share unchanged folders as hard links.
+                    && (dir_links <= 1 || ctx.links.first_dir((dev as u64, ino)));
                 out.push(name_off, NodeKind::Dir, 0, 0, mtime, !enter, enter.then_some(child));
             }
             VREG => {
-                if nlink > 1 && !ctx.first_link(dev as u64, ino) {
-                    // Further hard links of a file already counted.
-                    out.push(name_off, NodeKind::File, 0, 0, mtime, false, None);
-                } else {
-                    out.push(name_off, NodeKind::File, size, alloc, mtime, false, None);
-                }
+                let id = if nlink > 1 { (dev as u64, ino) } else { NO_ID };
+                out.push_file(name_off, size, alloc, mtime, id);
             }
             VLNK => out.push(name_off, NodeKind::Symlink, 0, 0, mtime, false, None),
             _ => out.push(name_off, NodeKind::Other, 0, 0, mtime, false, None),

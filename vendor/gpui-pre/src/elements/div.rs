@@ -3437,8 +3437,10 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
+                    // heft: wheel
+                    let viewport = hitbox.bounds.size;
+                    scroll_offset.y += event.delta.page_limited(delta_y, viewport.height);
+                    scroll_offset.x += event.delta.page_limited(delta_x, viewport.width);
                     if *scroll_offset != old_scroll_offset {
                         cx.notify(current_view);
                     }

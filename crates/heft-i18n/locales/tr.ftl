@@ -66,7 +66,6 @@ mode-size = Boyut
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = Diskte
 mode-files = Dosya
-mode-percent = Yüzde
 
 # Tabs above the table.
 tab-tree = Ağaç
@@ -82,6 +81,9 @@ col-files = Dosya
 col-folders = Klasör
 # Share of the parent folder, drawn as a bar.
 col-percent = % üst klasör
+col-percent-tip-size = Bulunduğu klasördeki payı, boyuta göre
+col-percent-tip-allocated = Bulunduğu klasördeki payı, diskte kapladığı yere göre
+col-percent-tip-files = Bulunduğu klasördeki payı, dosya sayısına göre
 col-modified = Değiştirme
 col-path = Yol
 col-extension = Uzantı
@@ -89,10 +91,15 @@ col-extension = Uzantı
 table-scanning = Taranıyor…
 table-unreadable = Bu klasör okunamadı
 table-unreadable-hint = Yönetici olarak yeniden deneyin
+table-unreadable-hint-mac = Sistem Ayarları › Gizlilik ve Güvenlik bölümünde Tam Disk Erişimi'ne izin verin, sonra yeniden tarayın
 table-no-match = Aramayla eşleşen öğe yok
 table-empty = Bu klasör boş
+table-missing = Bu klasör bulunamadı
+table-missing-hint = Taşınmış veya silinmiş olabilir ya da diski bağlı değil
+table-no-findings = Asistan burada hiçbir şey işaretlemedi
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = siliniyor…
+table-shared-file = Bu dosya diskte birkaç yerde görünüyor ama bir kez saklanıyor. Boyutu yalnızca birinde sayıldı.
 panel-after-scan = Tarama bitince kullanılabilir
 panel-empty = Burada gösterilecek bir şey yok
 
@@ -134,6 +141,7 @@ status-files = Dosya
 status-folders = Klasör
 status-size = Boyut
 status-allocated = Diskte
+status-system-volumes = macOS'in kendisi başlangıç dosyaları ve bellek için { $size } daha kullanıyor. Yerel anlık görüntülerin kapladığı yer de sayılmadı.
 status-time = Süre
 # Scan speed.
 status-rate = { $n } dosya/sn
@@ -141,6 +149,7 @@ elev-waiting = Yönetici onayı bekleniyor…
 elev-queued = Korumalı klasörler tarama bitince okunacak
 elev-reading = Korumalı klasörler okunuyor…
 elev-done = Korumalı klasörler okundu
+elev-partial = Bazı klasörler hâlâ korumalı
 elev-declined = Yönetici erişimi reddedildi
 # Folders the scan was not allowed to read.
 denied-count = { $n } klasöre erişilemedi
@@ -179,6 +188,8 @@ remove-trash-ok-mac = Çöp Sepeti'ne taşı
 remove-delete-ok = Sil
 remove-cannot-undo = Bu işlem geri alınamaz.
 remove-self-warning = Bunların arasında Heft'in kendisi var. Kaldırıldıktan sonra Heft çalışmaz.
+remove-shared-note = Bu dosyaların bir kısmı başka klasörlerden de kullanılıyor, bu yüzden boyutundan daha az yer açılabilir.
+remove-last-copy-warning = Heft'in görebildiği kadarıyla seçilen öğelerin hiçbir kopyası kalmayacak.
 remove-nothing = Kaldırılacak bir şey yok: bu yollar artık taramada değil
 remove-items = { $n ->
     [one] { $n } öğe
@@ -187,6 +198,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = İşlem başarısız: { $error }
 internal-error = İç hata: { $error }. Heft çalışmaya devam ediyor; ayrıntılar { $log } dosyasında
+crash-closed = Heft bir hata nedeniyle kapandı. Ayrıntılar { $log } içinde
+crash-no-start = Heft başlatılamadı: { $error }. Ayrıntılar { $log } içinde
+crash-folder-left-out = Heft, { $folder } klasörünü gösterirken bir hata nedeniyle kapandı, bu yüzden o klasör olmadan başlatıldı. Ayrıntılar { $log } içinde
+mac-menu-about = Heft Hakkında
+mac-menu-hide = Heft'i Gizle
+mac-menu-hide-others = Diğerlerini Gizle
+mac-menu-show-all = Tümünü Göster
+mac-menu-quit = Heft'ten Çık
+mac-menu-edit = Düzen
+mac-menu-undo = Geri Al
+mac-menu-redo = Yinele
+mac-menu-cut = Kes
+mac-menu-copy = Kopyala
+mac-menu-paste = Yapıştır
+mac-menu-select-all = Tümünü Seç
+mac-menu-window = Pencere
+mac-menu-minimize = Dock'a Küçült
+mac-menu-close = Pencereyi Kapat
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -208,6 +237,9 @@ version-tip = Derleme { $build } · Hakkında ve güncellemeler
 version-new-tip = Yeni sürüm var: { $version }
 # Small button in the title bar.
 version-restart = Yeni sürüm var: yeniden başlat
+version-restarting = Yeniden başlatılıyor…
+version-restart-waiting = Kaldırma bitince Heft yeniden başlatılacak…
+version-restart-failed = Yeni sürüm başlatılamadı: { $error }. Bu pencere çalışmaya devam ediyor. Heft bir sonraki seferde açılmazsa sürüm sayfasından yeniden indirin.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -223,10 +255,12 @@ upd-check-now = Şimdi denetle
 upd-up-to-date = Heft güncel.
 # $error explains why, often in English (network messages).
 upd-check-failed = Güncellemeler denetlenemedi: { $error }
+upd-check-failing = Son başarılı güncelleme denetimi: { $ago }. Sonuncusu başarısız oldu: { $error }
 upd-new-version = Yeni sürüm var: { $version }
 # $done and $total are sizes.
 upd-downloading = İndiriliyor ve imza doğrulanıyor… { $done } / { $total }
 upd-installed = { $version } sürümü kuruldu
+upd-replaced = Daha yeni bir sürüm zaten yüklü
 upd-restart-hint = Çalıştırmak için Heft'i yeniden başlatın. Aynı klasör yeniden açılır.
 upd-restart = Yeniden başlat
 upd-failed = Güncelleme kurulamadı
@@ -303,6 +337,7 @@ ai-can-free = Boşaltılabilir
 ai-nothing-yet = Henüz işaretlenen bir şey yok. Asistan bu taramaya bakar ve nelerin güvenle kaldırılabileceğini önerir; hiçbir şeyi kendisi silmez.
 # Main button: the standard analysis.
 ai-analyze = Bu diski analiz et
+ai-analyze-via = { $via } üzerinden çalışır. Okuduğu klasör ve dosya adları oraya gönderilir.
 # Under the big number of what can be freed.
 ai-safe-and-probably = güvenli ve büyük olasılıkla güvenli
 ai-what-takes = Alanı ne kaplıyor
@@ -322,13 +357,19 @@ ai-card-more = { $n ->
     [one] + { $n } küçük öğe daha
    *[other] + { $n } küçük öğe daha
 }
+ai-card-read-more = Devamı
+ai-card-less = Daralt
 ai-card-show = Göster
 ai-card-ask = Asistana sor
 ai-card-hide = Gizle
+ai-group-hidden = Gizlenenler
+ai-card-restore = Yeniden göster
 # Status texts.
 ai-status-offline = asistana ulaşılamıyor
 ai-status-starting = asistan başlatılıyor
 ai-status-nokey = asistan ayarlarına bir DeepSeek API anahtarı ekleyin
+ai-status-nokey-api = asistan ayarlarına bir { $provider } anahtarı ekleyin
+ai-waiting = Asistan hazır olur olmaz başlar
 ai-status-failed = yanıt alınamadı
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -353,6 +394,7 @@ chat-opening = Sohbet açılıyor…
 chat-intro-title = Nasıl yardımcı olabilirim?
 chat-intro-body = Asistan bu taramayı görür: klasör boyutlarını, dosya türlerini ve son değiştirilme zamanlarını. Yalnızca önerir; silme işlemi her zaman sizin tıklamanızla yapılır.
 chat-queue-held = Sırada, gönderilmedi: yanıt durduruldu
+chat-queue-unsent = Sırada, henüz gönderilmedi
 chat-queue-waiting = Sırada: yanıttan sonra gönderilir
 chat-send = Gönder
 # Small button: put the queued message into the running answer.
@@ -364,6 +406,10 @@ chat-stopped = Durduruldu
 chat-compacting = Sohbet belleği kısaltılıyor…
 chat-compacted = Sohbet belleği kısaltıldı
 chat-compact-failed = Sohbet belleği kısaltılamadı
+chat-not-saved = Henüz kaydedilmedi ({ $error }). Heft yeniden deniyor. Şimdi kapatırsanız bu sohbet veya yeni anahtar kaybolabilir.
+chat-open-failed = Bu sohbet açılamadı: { $error }
+chat-open-elsewhere = Bu sohbet başka bir Heft penceresinde açık. Orada devam edin.
+chat-changed-elsewhere = Bu sohbete başka bir Heft penceresinde devam edildi. Burada açmak için Heft'i yeniden başlatın.
 # Labels in the developer details of a tool call.
 chat-tool = Araç
 chat-request = İstek
@@ -381,6 +427,19 @@ err-other-body = Asistan bu yanıtı tamamlayamadı.
 err-retry = Yeniden dene
 err-details = Geliştiriciler için ayrıntılar
 err-hide-details = Ayrıntıları gizle
+err-provider-any = Yapay zekâ hizmeti
+err-nokey-title-api = Asistan için bir { $provider } anahtarı gerekli
+err-key-refused-title = { $provider } anahtarı kabul etmedi
+err-key-refused-body = Asistan ayarlarına doğru anahtarı yapıştırın.
+err-balance-title = { $provider }: hesapta bakiye kalmadı
+err-balance-body = Hizmetin web sitesinden hesaba bakiye yükleyin ve yeniden deneyin.
+err-balance-action = Bakiye yükle
+err-limit-title = { $who } şu an yanıt veremiyor
+err-limit-body = Limit doldu veya hizmet meşgul. Biraz bekleyip yeniden deneyin.
+err-network-title-api = { $provider } hizmetine bağlanılamadı
+err-signin-title = { $agent } için yeniden oturum açmanız gerekiyor
+err-signin-body = { $agent } uygulamasını açıp oturum açın, sonra yeniden deneyin.
+err-agent-title = { $agent } yanıt veremedi
 
 ## The assistant: list of chats and settings
 
@@ -404,6 +463,13 @@ settings-key-ok = Anahtar çalışıyor.
 settings-key-ok-balance = Anahtar çalışıyor. Bakiye: { $balance }
 settings-key-rejected = DeepSeek bu anahtarı kabul etmedi. Anahtarı kaldırıp doğrusunu yapıştırın.
 settings-key-offline = Anahtarı denetlemek için DeepSeek'e ulaşılamadı; anahtar kaydedildi.
+settings-key-no-balance = Anahtar çalışıyor ama hesapta bakiye kalmadı ({ $balance }). Bakiye yükleyin, yoksa sorular başarısız olur.
+settings-key-not-stored = Anahtar kaydedilemedi: { $error }
+settings-key-unreadable = Daha önce kaydedilen anahtar okunamadı. Yeniden yapıştırın.
+settings-key-change-lost = API anahtarındaki son değişiklik kaydedilemedi ({ $error }) ve Heft kapanınca kaybolacak. Asistan ayarlarını açıp anahtarı kaldırın ve yeniden girin. macOS Anahtar Zinciri erişimi isterse izin verin.
+settings-key-none = Anahtarsız çalışır
+settings-key-optional = Sunucu anahtar gerektirmiyorsa boş bırakın.
+settings-engine-failed = Asistanın bu bölümü başlatılamadı, bu yüzden anahtar şu an kullanılamaz. Yeniden denemek için Heft'i yeniden başlatın. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = platform.deepseek.com adresinden anahtar alın
 settings-model = Model
@@ -500,8 +566,13 @@ detect-old-downloads-title = İndirilenler'deki eski yükleyiciler ve disk gör�
 detect-old-downloads-consequence = yeniden kurmanız gerekirse tekrar indirin
 detect-big-old-title = Bir yıldan uzun süredir kullanılmayan büyük dosyalar
 detect-big-old-consequence = dosyaya göre değişir: her birini kontrol edin
-detect-duplicates-title = Kopya gibi görünen büyük dosyalar
-detect-duplicates-consequence = farklı klasörlerde aynı ad ve boyut; bir kopyayı saklayın (içerikler karşılaştırılmadı)
+detect-extra-copies-title = Fazladan kopya gibi görünen büyük dosyalar
+detect-extra-copies-consequence = her birinin bir kopyası kalır; yalnızca adlar ve boyutlar karşılaştırıldı, bu yüzden silmeden önce dosyayı açın
+detect-last-copies-consequence = bunların bir kısmı için Heft'in kalacak bir kopya bulamadı; yalnızca adlar ve boyutlar karşılaştırıldı, bu yüzden silmeden önce başka bir kopyanız olduğundan emin olun
+detect-old-archives-title = İndirilenler'deki eski arşivler
+detect-old-archives-consequence = fotoğrafların, yedeklerin veya işlerin tek kopyası olabilir: önce içine bakın
+detect-win-update-title = İndirilen Windows güncellemeleri
+detect-win-update-consequence = Windows hâlâ ihtiyaç duyduğu güncellemeleri yeniden indirir
 detect-recycle-title = Geri Dönüşüm Kutusu
 detect-recycle-title-mac = Çöp Sepeti
 detect-recycle-consequence = silinen dosyalar artık geri getirilemez
@@ -567,6 +638,8 @@ settings-agent-note = { $agent } aboneliğiniz ve limitleriyle çalışır. Heft
 settings-provider = Sağlayıcı
 settings-provider-custom = OpenAI uyumlu
 settings-api-base = Adres (temel URL), kaydetmek için Enter
+settings-api-base-bad = Bu adres kullanılamaz. https:// ile başlatın. http:// adresi yalnızca bu bilgisayar ve yerel ağınız için çalışır.
+settings-api-base-missing = Önce sunucunun adresini yazın, örneğin http://localhost:11434/v1.
 settings-api-model = Model, kaydetmek için Enter
 settings-api-key = { $provider } anahtarı
 settings-api-key-store-win = Bu Windows kullanıcısı için şifrelenerek saklanır (DPAPI); bir daha gösterilmez ve { $provider } dışında hiçbir yere gönderilmez.
@@ -583,3 +656,60 @@ settings-models-refresh = Listeyi yenile
 settings-models-refreshing = liste yenileniyor…
 settings-models-more = Diğer modeller: { $n }. Aşağıda arayın (seçmek için Enter)
 settings-model-use = “{ $name }” kullan
+drive-reading = Okunuyor…
+drive-unavailable = Şu an kullanılamıyor
+opening-folder = { $path } açılıyor…
+elev-failed = Yönetici erişimi başlatılamadı. Yeniden deneyin
+elev-restart = Güncellemeyi tamamlamak için Heft'i yeniden başlatın, sonra yeniden deneyin
+item-gone = Bu öğe artık diskte yok. Listeden kaldırıldı
+remove-admin-title = Yönetici hakları gerekli
+remove-admin-trash = Windows, yönetici hakları olmadan Heft'in bunu kaldırmasına izin vermiyor. Yönetici olarak Geri Dönüşüm Kutusu'na taşınsın mı?
+remove-admin-delete = Windows, yönetici hakları olmadan Heft'in bunu kaldırmasına izin vermiyor. Yönetici olarak kalıcı olarak silinsin mi? Bu işlem geri alınamaz.
+remove-admin-ok = Yönetici olarak kaldır
+remove-other-disk = Kaldırılmadı: bu klasör başka bir diske veya sistem klasörüne çıkıyor ve oradaki her şey silinirdi. Heft içeriğini saymadı
+refused-bin-name = Windows, bu öğenin adı veya bulunduğu klasörlerden birinin adı yüzünden onu Geri Dönüşüm Kutusu'na koyamıyor. Kaldırmak için sağ tıklayıp “Kalıcı olarak sil”i seçin
+refused-shell-name = Windows bunu açamıyor: adı veya bulunduğu klasörlerden birinin adı nokta ya da boşlukla bitiyor veya sistem tarafından ayrılmış
+refused-unclear-name = ad, Windows'un işleyemediği karakterler içeriyor veya buradaki başka bir öğeden ayırt edilemiyor. Hiçbir şey değiştirilmedi
+refused-mount = bu klasörün içine başka bir disk bağlı: { $path }. Önce bağlantısını kesin, yoksa üzerindeki her şey silinir
+refused-mac-trash = { $error } macOS, Heft'in bunu kaldırmasına izin vermiyorsa Finder'dan Çöp Sepeti'ne taşıyın
+err-setup-title = Asistan başlatılamıyor
+err-setup-settings = Ayarları aç
+agent-missing = { $agent } bu bilgisayarda bulunamadı. Kurup oturum açın, sonra yeniden deneyin ya da ayarlardan başka bir seçenek seçin.
+agent-signed-out = { $agent } için oturum açılmamış. { $agent } uygulamasını bir kez açıp oturum açın, sonra yeniden deneyin ya da ayarlardan başka bir seçenek seçin.
+snapshot-lost = klasör kullanılamıyor
+snapshot-lost-tip = Klasör okunamadı: diski bağlı olmayabilir. Bağlayıp F5'e basın; o zamana kadar son tarama gösterilir.
+remove-size-folder = { $n ->
+    [one] Diskte { $size }, { $n } dosya
+   *[other] Diskte { $size }, { $n } dosya
+}
+remove-warn-system = Sistem ve programlarınız bu klasöre ihtiyaç duyuyor. O olmadan çalışmayabilirler.
+remove-warn-system-file = Bu dosyayı sistemin kendisi yönetiyor. Elle silmeyin.
+remove-warn-git = Burada bir projenin geçmişi tutuluyor. Başka bir yere yüklenmemiş çalışmalar kaybolur.
+remove-warn-browser = Bir tarayıcının yer imleri, parolaları, geçmişi ve oturumları burada tutuluyor.
+remove-warn-installer = Yüklü programların onarılması, güncellenmesi ve kaldırılması için bu gerekli.
+remove-warn-keep = Heft bu klasörü saklamanızı öneriyor: hâlâ gerekli.
+remove-binned = { $size } Geri Dönüşüm Kutusu'na taşındı. Kutu boşaltılınca yer açılır.
+remove-binned-mac = { $size } Çöp Sepeti'ne taşındı. Çöp Sepeti boşaltılınca yer açılır.
+remove-bin-open = Geri Dönüşüm Kutusu'nu aç
+remove-bin-open-mac = Çöp Sepeti'ni aç
+remove-bin-refuse = Bu zaten Geri Dönüşüm Kutusu'nda. Yer açmak için kutuyu boşaltın.
+remove-bin-refuse-mac = Bu zaten Çöp Sepeti'nde. Yer açmak için Çöp Sepeti'ni boşaltın.
+ai-bin-hint = Bu yeri açmak için Geri Dönüşüm Kutusu'nu boşaltın.
+ai-bin-hint-mac = Bu yeri açmak için Çöp Sepeti'ni boşaltın.
+remove-failed = Kaldırılmadı: { $n } / { $total }
+remove-partial = bazı dosyaları şimdiden silinmiş olabilir ({ $error }). Kalanı görmek için yeniden tarayın.
+remove-at-least = en az { $size }
+remove-uncounted-warning = Heft buradaki her şeyi saymadı: gösterilenden fazlası kaldırılacak.
+refused-protected = bu, bir diskin tamamı ya da Windows'un, yüklü programların veya kullanıcı profillerinin bulunduğu bir klasör. Heft bunu yönetici olarak kaldırmaz. Hiçbir şey değiştirilmedi
+remove-admin-needed = Kaldırmak için yönetici hakları gereken öğeler: { $n }
+remove-admin-continue = Devam…
+remove-failed-internal = iç hata
+ai-removing = { $n } / { $total } kaldırılıyor…
+close-removing = { $n ->
+    [one] { $n } öğe hâlâ kaldırılıyor. Heft işi bitince kapanacak. Hemen kapatmak için yeniden kapatın.
+   *[other] { $n } öğe hâlâ kaldırılıyor. Heft işi bitince kapanacak. Hemen kapatmak için yeniden kapatın.
+}
+restart-removing = { $n ->
+    [one] { $n } öğe hâlâ kaldırılıyor. Heft işi bitince yeniden başlatılacak.
+   *[other] { $n } öğe hâlâ kaldırılıyor. Heft işi bitince yeniden başlatılacak.
+}

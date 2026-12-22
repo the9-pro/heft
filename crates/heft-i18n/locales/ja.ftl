@@ -63,7 +63,6 @@ mode-size = サイズ
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = ディスク上
 mode-files = ファイル数
-mode-percent = 割合
 
 # Tabs above the table.
 tab-tree = ツリー
@@ -79,6 +78,9 @@ col-files = ファイル数
 col-folders = フォルダー数
 # Share of the parent folder, drawn as a bar.
 col-percent = 親内の割合
+col-percent-tip-size = 所属フォルダーに占める割合 (サイズ基準)
+col-percent-tip-allocated = 所属フォルダーに占める割合 (ディスク使用量基準)
+col-percent-tip-files = 所属フォルダーに占める割合 (ファイル数基準)
 col-modified = 更新日時
 col-path = パス
 col-extension = 拡張子
@@ -86,10 +88,15 @@ col-extension = 拡張子
 table-scanning = スキャン中…
 table-unreadable = このフォルダーを読み取れませんでした
 table-unreadable-hint = 管理者として再試行してください
+table-unreadable-hint-mac = システム設定 › プライバシーとセキュリティ で「フルディスクアクセス」を許可してから、もう一度スキャンしてください
 table-no-match = 検索に一致する項目はありません
 table-empty = このフォルダーは空です
+table-missing = このフォルダーが見つかりません
+table-missing-hint = 移動または削除されたか、ドライブが接続されていない可能性があります
+table-no-findings = アシスタントがここにマークした項目はありません
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = 削除中…
+table-shared-file = このファイルはディスク上の複数の場所にありますが、実体は 1 つだけです。サイズはそのうち 1 か所にだけ計上されます。
 panel-after-scan = スキャン完了後に利用できます
 panel-empty = 表示する項目はありません
 
@@ -128,6 +135,7 @@ status-files = ファイル
 status-folders = フォルダー
 status-size = サイズ
 status-allocated = ディスク上
+status-system-volumes = macOS 自体が、起動用ファイルとメモリのためにさらに { $size } を使用しています。ローカルスナップショットが占める容量も含まれていません。
 status-time = 時間
 # Scan speed.
 status-rate = { $n } ファイル/秒
@@ -135,6 +143,7 @@ elev-waiting = 管理者の承認を待っています…
 elev-queued = スキャン完了後に保護されたフォルダーを読み取ります
 elev-reading = 保護されたフォルダーを読み取っています…
 elev-done = 保護されたフォルダーを読み取りました
+elev-partial = 保護されたままのフォルダーがあります
 elev-declined = 管理者権限が許可されませんでした
 # Folders the scan was not allowed to read.
 denied-count = アクセス不可 { $n } 件
@@ -173,11 +182,31 @@ remove-trash-ok-mac = ゴミ箱に移動
 remove-delete-ok = 削除
 remove-cannot-undo = この操作は元に戻せません。
 remove-self-warning = Heft 自身が含まれています。削除すると Heft は動作しなくなります。
+remove-shared-note = これらのファイルの一部は他のフォルダーからも使われているため、解放される容量がサイズより小さくなる場合があります。
+remove-last-copy-warning = Heft が確認できる範囲では、強調表示された項目のコピーは残りません。
 remove-nothing = 削除するものがありません。これらのパスはスキャン結果に存在しません
 remove-items = { $n }個の項目
 # A notification; $error is the system's message, usually in English.
 op-failed = 失敗しました: { $error }
 internal-error = 内部エラー: { $error }。Heft はそのまま動作します。詳細は { $log }
+crash-closed = エラーのため Heft を終了しました。詳細は { $log } を参照してください
+crash-no-start = Heft を起動できませんでした: { $error }。詳細は { $log } を参照してください
+crash-folder-left-out = { $folder } の表示中にエラーが発生して Heft が終了したため、そのフォルダーを開かずに起動しました。詳細は { $log } を参照してください
+mac-menu-about = Heft について
+mac-menu-hide = Heft を隠す
+mac-menu-hide-others = ほかを隠す
+mac-menu-show-all = すべてを表示
+mac-menu-quit = Heft を終了
+mac-menu-edit = 編集
+mac-menu-undo = 取り消す
+mac-menu-redo = やり直す
+mac-menu-cut = 切り取り
+mac-menu-copy = コピー
+mac-menu-paste = ペースト
+mac-menu-select-all = すべてを選択
+mac-menu-window = ウインドウ
+mac-menu-minimize = 最小化
+mac-menu-close = ウインドウを閉じる
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -199,6 +228,9 @@ version-tip = ビルド { $build } · バージョン情報とアップデート
 version-new-tip = 新しいバージョンがあります: { $version }
 # Small button in the title bar.
 version-restart = 新バージョンあり: 再起動
+version-restarting = 再起動しています…
+version-restart-waiting = 削除が終わったら Heft を再起動します…
+version-restart-failed = 新しいバージョンを起動できませんでした: { $error }。このウィンドウはそのまま使えます。次回 Heft が開かない場合は、リリースページからもう一度ダウンロードしてください。
 
 ## About and updates (the window opened by a click on the version)
 
@@ -214,10 +246,12 @@ upd-check-now = 今すぐ確認
 upd-up-to-date = Heft は最新です。
 # $error explains why, often in English (network messages).
 upd-check-failed = アップデートを確認できませんでした: { $error }
+upd-check-failing = 最後に更新確認に成功した時刻: { $ago }。直近の確認は失敗しました: { $error }
 upd-new-version = 新しいバージョンがあります: { $version }
 # $done and $total are sizes.
 upd-downloading = ダウンロードして署名を確認中… { $done } / { $total }
 upd-installed = バージョン { $version } をインストールしました
+upd-replaced = より新しいバージョンがすでにインストールされています
 upd-restart-hint = Heft を再起動すると反映されます。同じフォルダーが再び開きます。
 upd-restart = 再起動
 upd-failed = アップデートをインストールできませんでした
@@ -291,6 +325,7 @@ ai-can-free = 解放できる容量
 ai-nothing-yet = まだ検出項目はありません。アシスタントはこのスキャン結果を調べ、安全に削除できるものを提案します。自分では何も削除しません。
 # Main button: the standard analysis.
 ai-analyze = このディスクを分析
+ai-analyze-via = { $via } 経由で動作します。読み取ったフォルダー名とファイル名はそこに送信されます。
 # Under the big number of what can be freed.
 ai-safe-and-probably = 安全・ほぼ安全
 ai-what-takes = 容量を使っているもの
@@ -301,13 +336,19 @@ ai-trash-selected-mac = ゴミ箱に移動…
 ai-card-folders = { $n }個のフォルダー
 ai-card-after = 削除後:
 ai-card-more = ほか { $n }件
+ai-card-read-more = もっと見る
+ai-card-less = 閉じる
 ai-card-show = 表示
 ai-card-ask = アシスタントに質問
 ai-card-hide = 非表示
+ai-group-hidden = 非表示
+ai-card-restore = もう一度表示
 # Status texts.
 ai-status-offline = アシスタントを利用できません
 ai-status-starting = アシスタントを起動中
 ai-status-nokey = アシスタントの設定で DeepSeek API キーを追加してください
+ai-status-nokey-api = アシスタントの設定で { $provider } キーを追加してください
+ai-waiting = アシスタントの準備ができ次第、開始します
 ai-status-failed = 回答に失敗しました
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -332,6 +373,7 @@ chat-opening = チャットを開いています…
 chat-intro-title = どのようなご用件ですか？
 chat-intro-body = アシスタントは、このスキャン結果のフォルダーサイズ、ファイルの種類、更新時期を確認できます。提案するだけで、削除は必ずご自身の操作で行います。
 chat-queue-held = 未送信: 回答が停止されたため、送信待ちのままです
+chat-queue-unsent = 待機中 (未送信)
 chat-queue-waiting = 送信待ち: 回答のあとに送信されます
 chat-send = 送信
 # Small button: put the queued message into the running answer.
@@ -343,6 +385,10 @@ chat-stopped = 停止しました
 chat-compacting = 会話の履歴を要約しています…
 chat-compacted = 会話の履歴を要約しました
 chat-compact-failed = 会話の履歴を要約できませんでした
+chat-not-saved = まだ保存されていません ({ $error })。Heft は保存を試み続けます。今閉じると、このチャットまたは新しいキーが失われる可能性があります。
+chat-open-failed = このチャットを開けませんでした: { $error }
+chat-open-elsewhere = このチャットは別の Heft ウィンドウで開いています。そちらで続けてください。
+chat-changed-elsewhere = このチャットは別の Heft ウィンドウで続きが行われました。ここで開くには Heft を再起動してください。
 # Labels in the developer details of a tool call.
 chat-tool = ツール
 chat-request = リクエスト
@@ -360,6 +406,19 @@ err-other-body = アシスタントがこの回答を完了できませんでし
 err-retry = 再試行
 err-details = 開発者向けの詳細
 err-hide-details = 詳細を非表示
+err-provider-any = AI プロバイダー
+err-nokey-title-api = アシスタントには { $provider } キーが必要です
+err-key-refused-title = { $provider } がキーを受け付けませんでした
+err-key-refused-body = アシスタントの設定で正しいキーを貼り付けてください。
+err-balance-title = { $provider }: アカウントの残高がありません
+err-balance-body = プロバイダーのサイトでアカウントにチャージしてから、もう一度お試しください。
+err-balance-action = チャージ
+err-limit-title = { $who } は現在応答できません
+err-limit-body = 利用上限に達したか、サービスが混み合っています。しばらくしてからもう一度お試しください。
+err-network-title-api = { $provider } に接続できません
+err-signin-title = { $agent } への再サインインが必要です
+err-signin-body = { $agent } を開いてサインインしてから、もう一度お試しください。
+err-agent-title = { $agent } が応答できませんでした
 
 ## The assistant: list of chats and settings
 
@@ -383,6 +442,13 @@ settings-key-ok = キーは有効です。
 settings-key-ok-balance = キーは有効です。残高: { $balance }
 settings-key-rejected = DeepSeek がこのキーを受け付けませんでした。キーを削除して、正しいキーを貼り付けてください。
 settings-key-offline = DeepSeek に接続できず、キーを確認できませんでした。キーは保存されています。
+settings-key-no-balance = キーは有効ですが、アカウントの残高がありません ({ $balance })。チャージしないと質問は失敗します。
+settings-key-not-stored = キーを保存できませんでした: { $error }
+settings-key-unreadable = 以前保存したキーを読み取れませんでした。もう一度貼り付けてください。
+settings-key-change-lost = API キーへの最後の変更が保存されず ({ $error })、Heft を閉じると失われます。アシスタントの設定を開き、キーを削除してからもう一度入力してください。macOS がキーチェーンへのアクセスを求めたら、許可してください。
+settings-key-none = キーなしで使えます
+settings-key-optional = サーバーでキーが不要な場合は、空のままにしてください。
+settings-engine-failed = アシスタントのこの部分を起動できなかったため、今はキーを使えません。Heft を再起動してもう一度お試しください。{ $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = platform.deepseek.com でキーを取得
 settings-model = モデル
@@ -476,8 +542,13 @@ detect-old-downloads-title = ダウンロードフォルダー内の古いイン
 detect-old-downloads-consequence = 再インストールが必要なときは、もう一度ダウンロードしてください
 detect-big-old-title = 1 年以上使われていない大きなファイル
 detect-big-old-consequence = ファイルによって異なります。1 つずつ確認してください
-detect-duplicates-title = 重複していそうな大きなファイル
-detect-duplicates-consequence = 異なるフォルダーに同じ名前とサイズのファイルがあります。1 つ残してください (内容は比較していません)
+detect-extra-copies-title = 余分なコピーに見える大きなファイル
+detect-extra-copies-consequence = それぞれ 1 つは残ります。比較したのは名前とサイズだけなので、削除する前にファイルを開いて確認してください
+detect-last-copies-consequence = この中には、残るコピーが Heft で見つからなかったものがあります。比較したのは名前とサイズだけなので、削除する前に別のコピーがあることを確認してください
+detect-old-archives-title = ダウンロードフォルダー内の古いアーカイブ
+detect-old-archives-consequence = 写真、バックアップ、仕事のファイルの唯一のコピーかもしれません。先に中身を確認してください
+detect-win-update-title = ダウンロード済みの Windows 更新プログラム
+detect-win-update-consequence = まだ必要な更新プログラムは、Windows が再びダウンロードします
 detect-recycle-title = ごみ箱
 detect-recycle-title-mac = ゴミ箱
 detect-recycle-consequence = 削除したファイルは復元できなくなります
@@ -540,6 +611,8 @@ settings-agent-note = { $agent } のサブスクリプションとその上限�
 settings-provider = プロバイダー
 settings-provider-custom = OpenAI 互換
 settings-api-base = アドレス (ベース URL)、Enter で保存
+settings-api-base-bad = このアドレスは使えません。https:// で始めてください。http:// のアドレスは、このコンピューターとローカルネットワークでのみ使えます。
+settings-api-base-missing = 先にサーバーのアドレスを入力してください。例: http://localhost:11434/v1
 settings-api-model = モデル、Enter で保存
 settings-api-key = { $provider } キー
 settings-api-key-store-win = この Windows ユーザー用に暗号化して保存されます (DPAPI)。再表示されることはなく、{ $provider } 以外には送信されません。
@@ -556,3 +629,51 @@ settings-models-refresh = 一覧を更新
 settings-models-refreshing = 一覧を更新中…
 settings-models-more = ほかのモデル: { $n }。下で検索 (Enter で選択)
 settings-model-use = 「{ $name }」を使う
+drive-reading = 読み取り中…
+drive-unavailable = 現在は利用できません
+opening-folder = { $path } を開いています…
+elev-failed = 管理者権限で起動できませんでした。もう一度お試しください
+elev-restart = Heft を再起動して更新を完了してから、もう一度お試しください
+item-gone = この項目はディスク上にもうありません。一覧から削除しました
+remove-admin-title = 管理者権限が必要です
+remove-admin-trash = Windows では、管理者権限がないと Heft はこれを削除できません。管理者としてごみ箱に移動しますか？
+remove-admin-delete = Windows では、管理者権限がないと Heft はこれを削除できません。管理者として完全に削除しますか？この操作は元に戻せません。
+remove-admin-ok = 管理者として削除
+remove-other-disk = 削除しませんでした: このフォルダーは別のディスクまたはシステムフォルダーにつながっており、その中身がすべて削除されてしまいます。Heft は中身を集計していません
+refused-bin-name = この項目、またはそれを含むフォルダーの名前が原因で、Windows はごみ箱に入れられません。削除するには、右クリックして「完全に削除」を選んでください
+refused-shell-name = Windows でこれを開けません。名前、またはそれを含むフォルダーの名前が、ピリオドか空白で終わっているか、システムで予約されています
+refused-unclear-name = 名前に Windows で扱えない文字が含まれているか、ここにある別の項目と区別できません。何も変更していません
+refused-mount = このフォルダー内に別のディスクが接続されています: { $path }。先に切断してください。そのままだと、その中身がすべて削除されてしまいます
+refused-mac-trash = { $error } macOS が Heft による削除を許可しない場合は、Finder でこの項目をゴミ箱に移動してください
+err-setup-title = アシスタントを起動できません
+err-setup-settings = 設定を開く
+agent-missing = このコンピューターに { $agent } が見つかりません。インストールしてサインインしてからもう一度お試しいただくか、設定で別の方法を選んでください。
+agent-signed-out = { $agent } にサインインしていません。{ $agent } を一度開いてサインインしてからもう一度お試しいただくか、設定で別の方法を選んでください。
+snapshot-lost = フォルダーを利用できません
+snapshot-lost-tip = フォルダーを読み取れませんでした。ドライブが切断されている可能性があります。接続して F5 を押してください。それまでは前回のスキャン結果を表示します。
+remove-size-folder = ディスク使用量 { $size }、{ $n } 個のファイル
+remove-warn-system = システムとプログラムがこのフォルダーを必要としています。削除すると動作しなくなる可能性があります。
+remove-warn-system-file = このファイルはシステムが自分で管理しています。手動で削除しないでください。
+remove-warn-git = プロジェクトの履歴が入っています。ほかにアップロードしていない作業内容は失われます。
+remove-warn-browser = ブラウザーのブックマーク、パスワード、履歴、ログイン情報がここに保存されています。
+remove-warn-installer = インストール済みのプログラムの修復、更新、アンインストールに必要です。
+remove-warn-keep = Heft はこのフォルダーを残すことをおすすめします。まだ必要としているものがあります。
+remove-binned = { $size } をごみ箱に移動しました。ごみ箱を空にすると容量が空きます。
+remove-binned-mac = { $size } をゴミ箱に移動しました。ゴミ箱を空にすると容量が空きます。
+remove-bin-open = ごみ箱を開く
+remove-bin-open-mac = ゴミ箱を開く
+remove-bin-refuse = これはすでにごみ箱に入っています。容量を空けるには、ごみ箱を空にしてください。
+remove-bin-refuse-mac = これはすでにゴミ箱に入っています。容量を空けるには、ゴミ箱を空にしてください。
+ai-bin-hint = ごみ箱を空にすると、この容量が空きます。
+ai-bin-hint-mac = ゴミ箱を空にすると、この容量が空きます。
+remove-failed = 削除できませんでした: { $total } 件中 { $n } 件
+remove-partial = 中のファイルの一部はすでに削除されている可能性があります ({ $error })。もう一度スキャンして残りを確認してください。
+remove-at-least = 少なくとも { $size }
+remove-uncounted-warning = Heft はこの中をすべて数えられていません。表示より多くのものが削除されます。
+refused-protected = ドライブ全体、または Windows、インストール済みのプログラム、ユーザープロファイルを含むフォルダーです。Heft はこれを管理者として削除しません。何も変更されていません
+remove-admin-needed = 削除に管理者権限が必要な項目: { $n } 件
+remove-admin-continue = 続ける…
+remove-failed-internal = 内部エラー
+ai-removing = { $total } 件中 { $n } 件を削除しています…
+close-removing = まだ { $n } 件の項目を削除中です。終わったら Heft を閉じます。今すぐ閉じるには、もう一度閉じる操作をしてください。
+restart-removing = まだ { $n } 件の項目を削除中です。終わったら Heft を再起動します。

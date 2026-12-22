@@ -66,7 +66,6 @@ mode-size = سائز
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = ڈسک پر
 mode-files = فائلیں
-mode-percent = فیصد
 
 # Tabs above the table.
 tab-tree = درخت
@@ -82,6 +81,9 @@ col-files = فائلیں
 col-folders = فولڈرز
 # Share of the parent folder, drawn as a bar.
 col-percent = بالائی کا فیصد
+col-percent-tip-size = جس فولڈر میں ہے اس میں اس کا حصہ، سائز کے لحاظ سے
+col-percent-tip-allocated = جس فولڈر میں ہے اس میں اس کا حصہ، ڈسک پر گھیری گئی جگہ کے لحاظ سے
+col-percent-tip-files = جس فولڈر میں ہے اس میں اس کا حصہ، فائلوں کی تعداد کے لحاظ سے
 col-modified = ترمیم شدہ
 col-path = راستہ
 col-extension = ایکسٹینشن
@@ -89,10 +91,15 @@ col-extension = ایکسٹینشن
 table-scanning = اسکین جاری ہے…
 table-unreadable = یہ فولڈر پڑھا نہیں جا سکا
 table-unreadable-hint = ایڈمنسٹریٹر کے طور پر دوبارہ کوشش کریں
+table-unreadable-hint-mac = سسٹم سیٹنگز › پرائیویسی اور سیکیورٹی میں «مکمل ڈسک رسائی» کی اجازت دیں، پھر دوبارہ اسکین کریں
 table-no-match = تلاش سے کچھ نہیں ملا
 table-empty = یہ فولڈر خالی ہے
+table-missing = یہ فولڈر نہیں ملا
+table-missing-hint = ہو سکتا ہے اسے منتقل یا حذف کر دیا گیا ہو، یا اس کی ڈسک جڑی ہوئی نہ ہو
+table-no-findings = معاون نے یہاں کچھ نشان زد نہیں کیا
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = حذف ہو رہا ہے…
+table-shared-file = یہ فائل ڈسک پر کئی جگہ نظر آتی ہے لیکن ایک ہی بار محفوظ ہے۔ اس کا سائز صرف ایک جگہ شمار ہوا ہے۔
 panel-after-scan = اسکین مکمل ہونے پر دستیاب ہوگا
 panel-empty = یہاں دکھانے کو کچھ نہیں
 
@@ -134,6 +141,7 @@ status-files = فائلیں
 status-folders = فولڈرز
 status-size = سائز
 status-allocated = ڈسک پر
+status-system-volumes = macOS خود بھی شروع ہونے والی فائلوں اور میموری کے لیے مزید { $size } استعمال کرتا ہے۔ مقامی اسنیپ شاٹس کی گھیری ہوئی جگہ بھی شمار نہیں ہوئی۔
 status-time = وقت
 # Scan speed.
 status-rate = { $n } فائلیں/سیکنڈ
@@ -141,6 +149,7 @@ elev-waiting = ایڈمنسٹریٹر کی منظوری کا انتظار…
 elev-queued = اسکین ختم ہونے پر پابندی والے فولڈرز پڑھے جائیں گے
 elev-reading = پابندی والے فولڈرز پڑھے جا رہے ہیں…
 elev-done = پابندی والے فولڈرز پڑھ لیے گئے
+elev-partial = کچھ فولڈرز اب بھی محفوظ ہیں
 elev-declined = ایڈمنسٹریٹر کی رسائی مسترد کر دی گئی
 # Folders the scan was not allowed to read.
 denied-count = { $n } تک رسائی نہیں
@@ -179,6 +188,8 @@ remove-trash-ok-mac = ٹریش میں منتقل کریں
 remove-delete-ok = حذف کریں
 remove-cannot-undo = اسے واپس نہیں کیا جا سکتا۔
 remove-self-warning = اس میں خود Heft شامل ہے۔ ہٹانے کے بعد Heft کام کرنا بند کر دے گا۔
+remove-shared-note = ان میں سے کچھ فائلیں دوسرے فولڈرز سے بھی استعمال ہوتی ہیں، اس لیے ان کے سائز سے کم جگہ خالی ہو سکتی ہے۔
+remove-last-copy-warning = جہاں تک Heft دیکھ سکتا ہے، منتخب چیزوں کی کوئی کاپی باقی نہیں رہے گی۔
 remove-nothing = ہٹانے کو کچھ نہیں: یہ راستے اب اسکین میں موجود نہیں
 remove-items = { $n ->
     [one] { $n } شے
@@ -187,6 +198,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = کام نہیں ہو سکا: { $error }
 internal-error = اندرونی خرابی: { $error }۔ Heft کام کرتا رہے گا؛ تفصیل { $log } میں ہے
+crash-closed = خرابی کی وجہ سے Heft بند ہو گیا۔ تفصیل { $log } میں ہے
+crash-no-start = Heft شروع نہیں ہو سکا: { $error }۔ تفصیل { $log } میں ہے
+crash-folder-left-out = { $folder } دکھاتے وقت خرابی کی وجہ سے Heft بند ہو گیا، اس لیے وہ اس فولڈر کے بغیر شروع ہوا۔ تفصیل { $log } میں ہے
+mac-menu-about = Heft کے بارے میں
+mac-menu-hide = Heft چھپائیں
+mac-menu-hide-others = باقی چھپائیں
+mac-menu-show-all = سب دکھائیں
+mac-menu-quit = Heft بند کریں
+mac-menu-edit = ترمیم
+mac-menu-undo = کالعدم کریں
+mac-menu-redo = دوبارہ کریں
+mac-menu-cut = کاٹیں
+mac-menu-copy = کاپی کریں
+mac-menu-paste = پیسٹ کریں
+mac-menu-select-all = سب منتخب کریں
+mac-menu-window = ونڈو
+mac-menu-minimize = چھوٹا کریں
+mac-menu-close = ونڈو بند کریں
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -208,6 +237,9 @@ version-tip = بلڈ { $build } · ایپ کے بارے میں اور اپ ڈی�
 version-new-tip = نیا ورژن دستیاب ہے: { $version }
 # Small button in the title bar.
 version-restart = نیا ورژن دستیاب ہے: دوبارہ شروع کریں
+version-restarting = دوبارہ شروع ہو رہا ہے…
+version-restart-waiting = ہٹانے کا کام ختم ہونے پر Heft دوبارہ شروع ہوگا…
+version-restart-failed = نیا ورژن شروع نہیں ہوا: { $error }۔ یہ ونڈو کام کرتی رہے گی۔ اگر اگلی بار Heft نہ کھلے تو اسے ریلیز کے صفحے سے دوبارہ ڈاؤن لوڈ کریں۔
 
 ## About and updates (the window opened by a click on the version)
 
@@ -223,10 +255,12 @@ upd-check-now = ابھی جانچیں
 upd-up-to-date = آپ کے پاس Heft کا تازہ ترین ورژن ہے۔
 # $error explains why, often in English (network messages).
 upd-check-failed = اپ ڈیٹس کی جانچ نہیں ہو سکی: { $error }
+upd-check-failing = اپ ڈیٹس کی آخری کامیاب جانچ: { $ago }۔ تازہ ترین جانچ ناکام رہی: { $error }
 upd-new-version = نیا ورژن دستیاب ہے: { $version }
 # $done and $total are sizes.
 upd-downloading = ڈاؤن لوڈ اور دستخط کی جانچ جاری ہے… { $done } / { $total }
 upd-installed = ورژن { $version } انسٹال ہو گیا
+upd-replaced = نیا ورژن پہلے ہی انسٹال ہے
 upd-restart-hint = اسے چلانے کے لیے Heft دوبارہ شروع کریں۔ وہی فولڈر دوبارہ کھلے گا۔
 upd-restart = دوبارہ شروع کریں
 upd-failed = اپ ڈیٹ انسٹال نہیں ہوئی
@@ -303,6 +337,7 @@ ai-can-free = خالی کی جا سکتی ہے
 ai-nothing-yet = ابھی کوئی نشاندہی نہیں ہے۔ معاون اس اسکین کو دیکھ کر بتاتا ہے کہ کیا ہٹانا محفوظ ہے؛ وہ خود کچھ حذف نہیں کرتا۔
 # Main button: the standard analysis.
 ai-analyze = اس ڈسک کا تجزیہ کریں
+ai-analyze-via = یہ { $via } کے ذریعے کام کرتا ہے۔ جو فولڈر اور فائلوں کے نام یہ پڑھتا ہے وہ وہیں بھیجے جاتے ہیں۔
 # Under the big number of what can be freed.
 ai-safe-and-probably = محفوظ اور غالباً محفوظ
 ai-what-takes = جگہ کون گھیر رہا ہے
@@ -322,13 +357,19 @@ ai-card-more = { $n ->
     [one] مزید { $n } چھوٹا
    *[other] مزید { $n } چھوٹے
 }
+ai-card-read-more = مزید
+ai-card-less = کم
 ai-card-show = دکھائیں
 ai-card-ask = معاون سے پوچھیں
 ai-card-hide = چھپائیں
+ai-group-hidden = چھپی ہوئی
+ai-card-restore = دوبارہ دکھائیں
 # Status texts.
 ai-status-offline = معاون دستیاب نہیں
 ai-status-starting = معاون شروع ہو رہا ہے
 ai-status-nokey = معاون کی سیٹنگز میں DeepSeek API کلید شامل کریں
+ai-status-nokey-api = معاون کی سیٹنگز میں { $provider } کلید شامل کریں
+ai-waiting = معاون تیار ہوتے ہی شروع ہو جائے گا
 ai-status-failed = جواب مکمل نہیں ہو سکا
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -353,6 +394,7 @@ chat-opening = گفتگو کھل رہی ہے…
 chat-intro-title = کیسے مدد کروں؟
 chat-intro-body = معاون اس اسکین کو دیکھتا ہے: فولڈرز کے سائز، فائلوں کی اقسام اور ان کی عمر۔ وہ صرف سفارش کرتا ہے؛ حذف کرنا ہمیشہ آپ کے کلک سے ہوتا ہے۔
 chat-queue-held = قطار میں ہے، بھیجا نہیں گیا: جواب روک دیا گیا تھا
+chat-queue-unsent = قطار میں ہے، ابھی بھیجا نہیں گیا
 chat-queue-waiting = قطار میں ہے: جواب کے بعد بھیجا جائے گا
 chat-send = بھیجیں
 # Small button: put the queued message into the running answer.
@@ -364,6 +406,10 @@ chat-stopped = روک دیا گیا
 chat-compacting = گفتگو کی میموری مختصر کی جا رہی ہے…
 chat-compacted = گفتگو کی میموری مختصر کر دی گئی
 chat-compact-failed = گفتگو کی میموری مختصر نہیں ہو سکی
+chat-not-saved = ابھی محفوظ نہیں ہوا ({ $error })۔ Heft دوبارہ کوشش کر رہا ہے۔ اگر آپ اسے ابھی بند کریں تو یہ گفتگو یا نئی کلید ضائع ہو سکتی ہے۔
+chat-open-failed = یہ گفتگو نہیں کھل سکی: { $error }
+chat-open-elsewhere = یہ گفتگو Heft کی دوسری ونڈو میں کھلی ہے۔ اسے وہیں جاری رکھیں۔
+chat-changed-elsewhere = یہ گفتگو Heft کی دوسری ونڈو میں جاری رکھی گئی۔ اسے یہاں کھولنے کے لیے Heft دوبارہ شروع کریں۔
 # Labels in the developer details of a tool call.
 chat-tool = ٹول
 chat-request = درخواست
@@ -381,6 +427,19 @@ err-other-body = معاون یہ جواب مکمل نہیں کر سکا۔
 err-retry = دوبارہ کوشش کریں
 err-details = ڈویلپرز کے لیے تفصیل
 err-hide-details = تفصیل چھپائیں
+err-provider-any = اے آئی سروس
+err-nokey-title-api = معاون کو { $provider } کلید چاہیے
+err-key-refused-title = کلید { $provider } نے قبول نہیں کی
+err-key-refused-body = معاون کی سیٹنگز میں درست کلید پیسٹ کریں۔
+err-balance-title = { $provider }: اکاؤنٹ میں رقم نہیں بچی
+err-balance-body = سروس کی ویب سائٹ پر اکاؤنٹ ٹاپ اپ کریں اور دوبارہ کوشش کریں۔
+err-balance-action = ٹاپ اپ کریں
+err-limit-title = { $who } اس وقت جواب نہیں دے سکتا
+err-limit-body = حد ختم ہو گئی ہے یا سروس مصروف ہے۔ تھوڑا انتظار کریں اور دوبارہ کوشش کریں۔
+err-network-title-api = { $provider } سے کنکشن نہیں بن سکا
+err-signin-title = { $agent } میں دوبارہ سائن اِن کرنا ہوگا
+err-signin-body = { $agent } کھولیں، سائن اِن کریں اور دوبارہ کوشش کریں۔
+err-agent-title = { $agent } جواب نہیں دے سکا
 
 ## The assistant: list of chats and settings
 
@@ -404,6 +463,13 @@ settings-key-ok = کلید کام کر رہی ہے۔
 settings-key-ok-balance = کلید کام کر رہی ہے۔ بیلنس: { $balance }
 settings-key-rejected = یہ کلید DeepSeek نے قبول نہیں کی۔ اسے ہٹا کر درست کلید پیسٹ کریں۔
 settings-key-offline = کلید کی جانچ کے لیے DeepSeek تک رسائی نہیں ہو سکی؛ کلید محفوظ ہے۔
+settings-key-no-balance = کلید کام کر رہی ہے لیکن اکاؤنٹ میں رقم نہیں بچی ({ $balance })۔ اسے ٹاپ اپ کریں، ورنہ سوالات ناکام ہوں گے۔
+settings-key-not-stored = کلید محفوظ نہیں ہو سکی: { $error }
+settings-key-unreadable = پہلے محفوظ کی گئی کلید پڑھی نہیں جا سکی۔ اسے دوبارہ پیسٹ کریں۔
+settings-key-change-lost = API کلید میں آخری تبدیلی محفوظ نہیں ہوئی ({ $error }) اور Heft بند ہونے پر ضائع ہو جائے گی۔ معاون کی سیٹنگز کھولیں، کلید ہٹائیں اور دوبارہ درج کریں۔ اگر macOS کی چابیوں کے مجموعے (Keychain) تک رسائی مانگے تو اجازت دیں۔
+settings-key-none = بغیر کلید کے کام کرتا ہے
+settings-key-optional = اگر سرور کو کلید درکار نہیں تو اسے خالی چھوڑ دیں۔
+settings-engine-failed = معاون کا یہ حصہ شروع نہیں ہو سکا، اس لیے ابھی کلید استعمال نہیں ہو سکتی۔ دوبارہ کوشش کے لیے Heft دوبارہ شروع کریں۔ { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = کلید حاصل کریں: platform.deepseek.com
 settings-model = ماڈل
@@ -500,8 +566,13 @@ detect-old-downloads-title = ڈاؤن لوڈز میں پرانے انسٹالر 
 detect-old-downloads-consequence = دوبارہ انسٹال کرنا ہو تو دوبارہ ڈاؤن لوڈ کر لیں
 detect-big-old-title = ایک سال سے زیادہ عرصے سے استعمال نہ ہونے والی بڑی فائلیں
 detect-big-old-consequence = فائل پر منحصر ہے: ہر ایک کو دیکھ لیں
-detect-duplicates-title = ایسی بڑی فائلیں جو نقل لگتی ہیں
-detect-duplicates-consequence = مختلف فولڈرز میں ایک ہی نام اور سائز؛ ایک کاپی رکھیں (مواد کا موازنہ نہیں کیا گیا)
+detect-extra-copies-title = بڑی فائلیں جو فالتو کاپیاں لگتی ہیں
+detect-extra-copies-consequence = ہر ایک کی ایک کاپی باقی رہے گی؛ صرف نام اور سائز کا موازنہ ہوا ہے، اس لیے ہٹانے سے پہلے فائل کھول کر دیکھیں
+detect-last-copies-consequence = ان میں سے کچھ کے لیے Heft کو ایسی کاپی نہیں ملی جو باقی رہے؛ صرف نام اور سائز کا موازنہ ہوا ہے، اس لیے ہٹانے سے پہلے دیکھ لیں کہ آپ کے پاس دوسری کاپی موجود ہے
+detect-old-archives-title = ڈاؤن لوڈز میں پرانے آرکائیوز
+detect-old-archives-consequence = ہو سکتا ہے یہ تصویروں، بیک اپ یا کام کی واحد کاپی ہو: پہلے اندر دیکھ لیں
+detect-win-update-title = ڈاؤن لوڈ کی گئی Windows اپ ڈیٹس
+detect-win-update-consequence = جو اپ ڈیٹس Windows کو اب بھی درکار ہیں وہ دوبارہ ڈاؤن لوڈ کر لے گا
 detect-recycle-title = ری سائیکل بن
 detect-recycle-title-mac = ٹریش
 detect-recycle-consequence = حذف شدہ فائلیں پھر بحال نہیں ہو سکیں گی
@@ -567,6 +638,8 @@ settings-agent-note = آپ کی { $agent } سبسکرپشن اور اس کی ح�
 settings-provider = فراہم کنندہ
 settings-provider-custom = OpenAI سے مطابقت رکھنے والا
 settings-api-base = پتہ (base URL)، محفوظ کرنے کے لیے Enter
+settings-api-base-bad = یہ پتہ استعمال نہیں ہو سکتا۔ اسے https:// سے شروع کریں۔ http:// والا پتہ صرف اسی کمپیوٹر اور آپ کے مقامی نیٹ ورک کے لیے کام کرتا ہے۔
+settings-api-base-missing = پہلے سرور کا پتہ لکھیں، مثلاً http://localhost:11434/v1۔
 settings-api-model = ماڈل، محفوظ کرنے کے لیے Enter
 settings-api-key = { $provider } کلید
 settings-api-key-store-win = اس Windows صارف کے لیے خفیہ کاری کے ساتھ محفوظ (DPAPI)؛ دوبارہ نہیں دکھائی جاتی اور { $provider } کے سوا کہیں نہیں بھیجی جاتی۔
@@ -583,3 +656,60 @@ settings-models-refresh = فہرست تازہ کریں
 settings-models-refreshing = فہرست تازہ ہو رہی ہے…
 settings-models-more = مزید ماڈل: { $n }۔ نیچے تلاش کریں (چننے کے لیے Enter)
 settings-model-use = “{ $name }” استعمال کریں
+drive-reading = پڑھا جا رہا ہے…
+drive-unavailable = ابھی دستیاب نہیں
+opening-folder = { $path } کھولا جا رہا ہے…
+elev-failed = ایڈمنسٹریٹر کی رسائی شروع نہیں ہو سکی۔ دوبارہ کوشش کریں
+elev-restart = اپ ڈیٹ مکمل کرنے کے لیے Heft دوبارہ شروع کریں، پھر دوبارہ کوشش کریں
+item-gone = یہ چیز اب ڈسک پر موجود نہیں۔ اسے فہرست سے ہٹا دیا گیا
+remove-admin-title = ایڈمنسٹریٹر کے اختیارات درکار ہیں
+remove-admin-trash = Windows ایڈمنسٹریٹر کے اختیارات کے بغیر Heft کو یہ ہٹانے نہیں دیتا۔ کیا اسے ایڈمنسٹریٹر کے طور پر ری سائیکل بن میں منتقل کریں؟
+remove-admin-delete = Windows ایڈمنسٹریٹر کے اختیارات کے بغیر Heft کو یہ ہٹانے نہیں دیتا۔ کیا اسے ایڈمنسٹریٹر کے طور پر ہمیشہ کے لیے حذف کریں؟ اسے واپس نہیں کیا جا سکتا۔
+remove-admin-ok = ایڈمنسٹریٹر کے طور پر ہٹائیں
+remove-other-disk = ہٹایا نہیں گیا: یہ فولڈر کسی دوسری ڈسک یا سسٹم فولڈر تک لے جاتا ہے اور وہاں کا سب کچھ حذف ہو جاتا۔ Heft نے اس کا مواد شمار نہیں کیا
+refused-bin-name = Windows اس کے نام یا اس کے کسی فولڈر کے نام کی وجہ سے اسے ری سائیکل بن میں نہیں ڈال سکتا۔ ہٹانے کے لیے اس پر رائٹ کلک کریں اور «ہمیشہ کے لیے حذف کریں» چنیں
+refused-shell-name = Windows اسے نہیں کھول سکتا: اس کا نام یا اس کے کسی فولڈر کا نام نقطے یا خالی جگہ پر ختم ہوتا ہے یا سسٹم کے لیے مخصوص ہے
+refused-unclear-name = نام میں ایسے حروف ہیں جنہیں Windows سنبھال نہیں سکتا، یا اسے یہاں کی کسی اور چیز سے الگ نہیں پہچانا جا سکتا۔ کچھ تبدیل نہیں ہوا
+refused-mount = اس فولڈر کے اندر دوسری ڈسک جڑی ہوئی ہے: { $path }۔ پہلے اسے الگ کریں، ورنہ اس پر موجود سب کچھ حذف ہو جائے گا
+refused-mac-trash = خرابی: { $error } اگر macOS Heft کو یہ چیز ہٹانے نہیں دیتا تو اسے Finder میں ٹریش میں منتقل کریں
+err-setup-title = معاون شروع نہیں ہو سکتا
+err-setup-settings = سیٹنگز کھولیں
+agent-missing = { $agent } اس کمپیوٹر پر نہیں ملا۔ اسے انسٹال کریں اور سائن اِن کریں، پھر دوبارہ کوشش کریں، یا سیٹنگز میں کوئی اور اختیار چنیں۔
+agent-signed-out = { $agent } میں سائن اِن نہیں ہے۔ { $agent } ایک بار کھولیں اور سائن اِن کریں، پھر دوبارہ کوشش کریں، یا سیٹنگز میں کوئی اور اختیار چنیں۔
+snapshot-lost = فولڈر دستیاب نہیں
+snapshot-lost-tip = فولڈر پڑھا نہیں جا سکا: ہو سکتا ہے اس کی ڈسک الگ ہو گئی ہو۔ اسے جوڑیں اور F5 دبائیں؛ تب تک پچھلا اسکین دکھایا جا رہا ہے۔
+remove-size-folder = { $n ->
+    [one] ڈسک پر { $size }، { $n } فائل
+   *[other] ڈسک پر { $size }، { $n } فائلیں
+}
+remove-warn-system = سسٹم اور آپ کے پروگراموں کو اس فولڈر کی ضرورت ہے۔ اس کے بغیر وہ کام کرنا چھوڑ سکتے ہیں۔
+remove-warn-system-file = اس فائل کو سسٹم خود سنبھالتا ہے۔ اسے ہاتھ سے حذف نہ کریں۔
+remove-warn-git = یہاں کسی پروجیکٹ کی ہسٹری محفوظ ہے۔ جو کام کہیں اور اپ لوڈ نہیں ہوا وہ ضائع ہو جائے گا۔
+remove-warn-browser = یہاں کسی براؤزر کے بُک مارکس، پاس ورڈز، ہسٹری اور لاگ اِن محفوظ ہیں۔
+remove-warn-installer = انسٹال کیے گئے پروگراموں کو مرمت، اپ ڈیٹ اور ان انسٹال کرنے کے لیے اس کی ضرورت ہے۔
+remove-warn-keep = Heft مشورہ دیتا ہے کہ یہ فولڈر رہنے دیں: کسی چیز کو اب بھی اس کی ضرورت ہے۔
+remove-binned = { $size } ری سائیکل بن میں منتقل ہو گیا۔ بن خالی کرنے پر جگہ خالی ہوگی۔
+remove-binned-mac = { $size } ٹریش میں منتقل ہو گیا۔ ٹریش خالی کرنے پر جگہ خالی ہوگی۔
+remove-bin-open = ری سائیکل بن کھولیں
+remove-bin-open-mac = ٹریش کھولیں
+remove-bin-refuse = یہ پہلے ہی ری سائیکل بن میں ہے۔ جگہ خالی کرنے کے لیے بن خالی کریں۔
+remove-bin-refuse-mac = یہ پہلے ہی ٹریش میں ہے۔ جگہ خالی کرنے کے لیے ٹریش خالی کریں۔
+ai-bin-hint = یہ جگہ خالی کرنے کے لیے ری سائیکل بن خالی کریں۔
+ai-bin-hint-mac = یہ جگہ خالی کرنے کے لیے ٹریش خالی کریں۔
+remove-failed = ہٹایا نہیں گیا: { $total } میں سے { $n }
+remove-partial = اس کی کچھ فائلیں شاید پہلے ہی حذف ہو چکی ہیں ({ $error })۔ باقی دیکھنے کے لیے دوبارہ اسکین کریں۔
+remove-at-least = کم از کم { $size }
+remove-uncounted-warning = Heft نے اس کے اندر کی ہر چیز نہیں گنی: جتنا دکھایا گیا ہے اس سے زیادہ ہٹے گا۔
+refused-protected = یہ پوری ڈرائیو ہے، یا اس میں Windows، انسٹال شدہ پروگرام یا صارفین کے پروفائل ہیں۔ Heft اسے ایڈمنسٹریٹر کے طور پر نہیں ہٹاتا۔ کچھ نہیں بدلا
+remove-admin-needed = جن آئٹمز کو ہٹانے کے لیے ایڈمنسٹریٹر کے اختیارات درکار ہیں: { $n }
+remove-admin-continue = جاری رکھیں…
+remove-failed-internal = اندرونی خرابی
+ai-removing = { $total } میں سے { $n } ہٹایا جا رہا ہے…
+close-removing = { $n ->
+    [one] ابھی { $n } چیز ہٹائی جا رہی ہے۔ ختم ہونے پر Heft بند ہو جائے گا۔ فوراً بند کرنے کے لیے دوبارہ بند کریں۔
+   *[other] ابھی { $n } چیزیں ہٹائی جا رہی ہیں۔ ختم ہونے پر Heft بند ہو جائے گا۔ فوراً بند کرنے کے لیے دوبارہ بند کریں۔
+}
+restart-removing = { $n ->
+    [one] ابھی { $n } چیز ہٹائی جا رہی ہے۔ ختم ہونے پر Heft دوبارہ شروع ہوگا۔
+   *[other] ابھی { $n } چیزیں ہٹائی جا رہی ہیں۔ ختم ہونے پر Heft دوبارہ شروع ہوگا۔
+}

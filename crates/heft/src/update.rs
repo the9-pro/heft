@@ -92,12 +92,22 @@ fn key_line(file: &str) -> &str {
     file.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("untrusted comment:")).unwrap_or("")
 }
 
-fn agent(total: Option<Duration>) -> ureq::Agent {
+fn agent(src: &Source, total: Option<Duration>) -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig};
+    // A proxy from the environment wins over the system's; a test server on this machine needs none.
+    let proxy = ureq::Proxy::try_from_env();
+    let system = || crate::proxy::system().and_then(|p| ureq::Proxy::new(&p).ok());
+    let proxy = if src.latest.starts_with(RELEASES) { proxy.or_else(system) } else { proxy };
     ureq::Agent::config_builder()
         .user_agent(format!("Heft/{}", crate::version::VERSION))
         .timeout_global(total)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        // A connection that went silent (sleep, VPN) ends the download; a slow one goes on.
+        .timeout_per_read(Some(Duration::from_secs(30)))
+        .proxy(proxy)
+        // What the system trusts, as browsers do; what is downloaded is checked by its signature anyway.
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .http_status_as_error(false)
         .build()
         .into()
@@ -133,7 +143,7 @@ fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Option<Vec<u8>>, St
 /// `Ok(None)` when there is nothing newer or no release yet.
 pub fn check() -> Result<Option<Manifest>, String> {
     let src = source();
-    let agent = agent(Some(Duration::from_secs(30)));
+    let agent = agent(&src, Some(Duration::from_secs(30)));
     let Some(json) = get(&agent, &format!("{}latest.json", src.latest), 1 << 20)? else { return Ok(None) };
     let Some(sig) = get(&agent, &format!("{}latest.json.minisig", src.latest), 1 << 12)? else { return Ok(None) };
     let sig = String::from_utf8(sig).map_err(|_| crate::i18n::t("upd-err-signature-text").to_string())?;
@@ -167,7 +177,7 @@ fn download_inner(a: &Asset, version: &str, dest: &Path, done: &AtomicU64) -> Re
         return Err(crate::i18n::t("upd-err-file-other").into());
     }
     let mut stream = pk.verify_stream(&sig).map_err(|e| crate::i18n::tf("upd-err-signature", &[("error", crate::i18n::Arg::Str(&e.to_string()))]))?;
-    let mut resp = agent(None).get(&a.url).call().map_err(|e| e.to_string())?;
+    let mut resp = agent(&src, None).get(&a.url).call().map_err(|e| e.to_string())?;
     if resp.status().as_u16() != 200 {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }

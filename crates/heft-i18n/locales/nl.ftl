@@ -66,7 +66,6 @@ mode-size = Grootte
 # Space the files really take on the disk (clusters), not their length.
 mode-allocated = Op schijf
 mode-files = Bestanden
-mode-percent = Procent
 
 # Tabs above the table.
 tab-tree = Structuur
@@ -82,6 +81,9 @@ col-files = Bestanden
 col-folders = Mappen
 # Share of the parent folder, drawn as a bar.
 col-percent = % van map
+col-percent-tip-size = Aandeel in de map waarin het staat, naar grootte
+col-percent-tip-allocated = Aandeel in de map waarin het staat, naar ruimte op schijf
+col-percent-tip-files = Aandeel in de map waarin het staat, naar aantal bestanden
 col-modified = Gewijzigd
 col-path = Pad
 col-extension = Extensie
@@ -89,10 +91,15 @@ col-extension = Extensie
 table-scanning = Scannen…
 table-unreadable = Deze map kan niet worden gelezen
 table-unreadable-hint = Probeer het opnieuw als beheerder
+table-unreadable-hint-mac = Sta Volledige schijftoegang toe in Systeeminstellingen › Privacy en beveiliging en scan daarna opnieuw
 table-no-match = Geen resultaten voor deze zoekopdracht
 table-empty = Deze map is leeg
+table-missing = Deze map is niet gevonden
+table-missing-hint = Hij is misschien verplaatst of verwijderd, of de schijf is niet aangesloten
+table-no-findings = De assistent heeft hier niets gemarkeerd
 # Next to a row while it is being moved to the trash or deleted.
 table-deleting = verwijderen…
+table-shared-file = Dit bestand staat op meerdere plekken op de schijf, maar is maar één keer opgeslagen. De grootte telt maar op één van die plekken mee.
 panel-after-scan = Beschikbaar als de scan klaar is
 panel-empty = Niets om te tonen
 
@@ -134,6 +141,7 @@ status-files = Bestanden
 status-folders = Mappen
 status-size = Grootte
 status-allocated = Op schijf
+status-system-volumes = macOS zelf gebruikt nog eens { $size } voor opstartbestanden en geheugen. Ruimte die door lokale snapshots wordt gebruikt, telt ook niet mee.
 status-time = Tijd
 # Scan speed.
 status-rate = { $n } bestanden/s
@@ -141,6 +149,7 @@ elev-waiting = Wachten op goedkeuring van de beheerder…
 elev-queued = Beveiligde mappen worden gelezen als de scan klaar is
 elev-reading = Beveiligde mappen lezen…
 elev-done = Beveiligde mappen gelezen
+elev-partial = Sommige mappen zijn nog steeds beveiligd
 elev-declined = Beheerderstoegang geweigerd
 # Folders the scan was not allowed to read.
 denied-count = { $n } zonder toegang
@@ -179,6 +188,8 @@ remove-trash-ok-mac = Naar de prullenmand
 remove-delete-ok = Verwijderen
 remove-cannot-undo = Dit kan niet ongedaan worden gemaakt.
 remove-self-warning = Hierin staat Heft zelf. Heft werkt na het verwijderen niet meer.
+remove-shared-note = Sommige van deze bestanden worden ook vanuit andere mappen gebruikt, dus er komt mogelijk minder ruimte vrij dan de grootte aangeeft.
+remove-last-copy-warning = Voor zover Heft kan zien, blijft er geen kopie over van de gemarkeerde items.
 remove-nothing = Niets te verwijderen: deze paden zitten niet meer in de scan
 remove-items = { $n ->
     [one] { $n } item
@@ -187,6 +198,24 @@ remove-items = { $n ->
 # A notification; $error is the system's message, usually in English.
 op-failed = Mislukt: { $error }
 internal-error = Interne fout: { $error }. Heft werkt verder; details in { $log }
+crash-closed = Heft moest sluiten vanwege een fout. Details staan in { $log }
+crash-no-start = Heft kon niet starten: { $error }. Details staan in { $log }
+crash-folder-left-out = Heft is gesloten vanwege een fout bij het tonen van { $folder } en is daarom zonder die map gestart. Details staan in { $log }
+mac-menu-about = Over Heft
+mac-menu-hide = Verberg Heft
+mac-menu-hide-others = Verberg andere
+mac-menu-show-all = Toon alles
+mac-menu-quit = Stop Heft
+mac-menu-edit = Wijzig
+mac-menu-undo = Ongedaan maken
+mac-menu-redo = Opnieuw
+mac-menu-cut = Knip
+mac-menu-copy = Kopieer
+mac-menu-paste = Plak
+mac-menu-select-all = Selecteer alles
+mac-menu-window = Venster
+mac-menu-minimize = Minimaliseer
+mac-menu-close = Sluit venster
 
 ## Snapshots (a saved copy of the last scan, shown at once and refreshed in the background)
 
@@ -208,6 +237,9 @@ version-tip = Build { $build } · Info en updates
 version-new-tip = Nieuwe versie beschikbaar: { $version }
 # Small button in the title bar.
 version-restart = Nieuwe versie beschikbaar: opnieuw starten
+version-restarting = Opnieuw starten…
+version-restart-waiting = Heft start opnieuw zodra het verwijderen klaar is…
+version-restart-failed = De nieuwe versie is niet gestart: { $error }. Dit venster blijft werken. Als Heft de volgende keer niet opent, download het dan opnieuw van de releasepagina.
 
 ## About and updates (the window opened by a click on the version)
 
@@ -223,10 +255,12 @@ upd-check-now = Nu controleren
 upd-up-to-date = Heft is up-to-date.
 # $error explains why, often in English (network messages).
 upd-check-failed = Controleren op updates mislukt: { $error }
+upd-check-failing = Laatste geslaagde controle op updates: { $ago }. De meest recente is mislukt: { $error }
 upd-new-version = Nieuwe versie beschikbaar: { $version }
 # $done and $total are sizes.
 upd-downloading = Downloaden en handtekening controleren… { $done } / { $total }
 upd-installed = Versie { $version } geïnstalleerd
+upd-replaced = Er is al een nieuwere versie geïnstalleerd
 upd-restart-hint = Start Heft opnieuw om de nieuwe versie te gebruiken. Dezelfde map wordt weer geopend.
 upd-restart = Opnieuw starten
 upd-failed = De update is niet geïnstalleerd
@@ -303,6 +337,7 @@ ai-can-free = Vrij te maken
 ai-nothing-yet = Er is nog niets gemarkeerd. De assistent bekijkt deze scan en stelt voor wat veilig kan worden verwijderd; hij verwijdert zelf nooit iets.
 # Main button: the standard analysis.
 ai-analyze = Deze schijf analyseren
+ai-analyze-via = Werkt via { $via }. De namen van mappen en bestanden die het leest, worden daarheen gestuurd.
 # Under the big number of what can be freed.
 ai-safe-and-probably = veilig en waarschijnlijk veilig
 ai-what-takes = Wat de ruimte inneemt
@@ -322,13 +357,19 @@ ai-card-more = { $n ->
     [one] + { $n } kleinere
    *[other] + { $n } kleinere
 }
+ai-card-read-more = Meer
+ai-card-less = Minder
 ai-card-show = Tonen
 ai-card-ask = Assistent vragen
 ai-card-hide = Verbergen
+ai-group-hidden = Verborgen
+ai-card-restore = Weer tonen
 # Status texts.
 ai-status-offline = de assistent is niet beschikbaar
 ai-status-starting = de assistent wordt gestart
 ai-status-nokey = voeg een DeepSeek-API-sleutel toe in de instellingen van de assistent
+ai-status-nokey-api = voeg een { $provider }-sleutel toe in de instellingen van de assistent
+ai-waiting = Start zodra de assistent klaar is
 ai-status-failed = het antwoord is mislukt
 
 # Questions sent to the assistant by buttons; the person sees them in the chat.
@@ -353,6 +394,7 @@ chat-opening = Chat openen…
 chat-intro-title = Waarmee kan ik helpen?
 chat-intro-body = De assistent ziet deze scan: mapgroottes, bestandstypen en leeftijden. Hij adviseert alleen; verwijderen doe je altijd zelf.
 chat-queue-held = In de wachtrij, niet verstuurd: het antwoord is gestopt
+chat-queue-unsent = In de wachtrij, nog niet verzonden
 chat-queue-waiting = In de wachtrij: wordt verstuurd na het antwoord
 chat-send = Versturen
 # Small button: put the queued message into the running answer.
@@ -364,6 +406,10 @@ chat-stopped = Gestopt
 chat-compacting = Het gespreksgeheugen wordt ingekort…
 chat-compacted = Gespreksgeheugen ingekort
 chat-compact-failed = Kan het gespreksgeheugen niet inkorten
+chat-not-saved = Nog niet opgeslagen ({ $error }). Heft blijft het proberen. Als je Heft nu sluit, kunnen deze chat of een nieuwe sleutel verloren gaan.
+chat-open-failed = Deze chat kon niet worden geopend: { $error }
+chat-open-elsewhere = Deze chat is geopend in een ander Heft-venster. Ga daar verder.
+chat-changed-elsewhere = Deze chat is voortgezet in een ander Heft-venster. Start Heft opnieuw om hem hier te openen.
 # Labels in the developer details of a tool call.
 chat-tool = Hulpmiddel
 chat-request = Verzoek
@@ -381,6 +427,19 @@ err-other-body = De assistent kon dit antwoord niet afmaken.
 err-retry = Opnieuw proberen
 err-details = Details voor ontwikkelaars
 err-hide-details = Details verbergen
+err-provider-any = AI-aanbieder
+err-nokey-title-api = De assistent heeft een { $provider }-sleutel nodig
+err-key-refused-title = { $provider } heeft de sleutel niet geaccepteerd
+err-key-refused-body = Plak de juiste sleutel in de instellingen van de assistent.
+err-balance-title = { $provider }: geen tegoed meer op het account
+err-balance-body = Waardeer het account op via de website van de aanbieder en probeer het daarna opnieuw.
+err-balance-action = Opwaarderen
+err-limit-title = { $who } kan nu niet antwoorden
+err-limit-body = De limiet is bereikt of de dienst is druk. Wacht even en probeer het opnieuw.
+err-network-title-api = Geen verbinding met { $provider }
+err-signin-title = { $agent } vraagt je opnieuw in te loggen
+err-signin-body = Open { $agent }, log in en probeer het daarna opnieuw.
+err-agent-title = { $agent } kon niet antwoorden
 
 ## The assistant: list of chats and settings
 
@@ -404,6 +463,13 @@ settings-key-ok = De sleutel werkt.
 settings-key-ok-balance = De sleutel werkt. Saldo: { $balance }
 settings-key-rejected = DeepSeek heeft deze sleutel niet geaccepteerd. Verwijder hem en plak de juiste.
 settings-key-offline = DeepSeek was niet bereikbaar om de sleutel te controleren; hij is wel opgeslagen.
+settings-key-no-balance = De sleutel werkt, maar er is geen tegoed meer op het account ({ $balance }). Waardeer het op, anders mislukken de vragen.
+settings-key-not-stored = De sleutel kon niet worden opgeslagen: { $error }
+settings-key-unreadable = De eerder opgeslagen sleutel kon niet worden gelezen. Plak hem opnieuw.
+settings-key-change-lost = De laatste wijziging van je API-sleutel is niet opgeslagen ({ $error }) en gaat verloren wanneer Heft sluit. Open de instellingen van de assistent, verwijder de sleutel en voer hem opnieuw in. Als macOS om toegang tot de sleutelhanger vraagt, sta die dan toe.
+settings-key-none = Werkt zonder sleutel
+settings-key-optional = Laat dit leeg als de server geen sleutel nodig heeft.
+settings-engine-failed = Dit onderdeel van de assistent kon niet starten, dus er kan nu geen sleutel worden gebruikt. Start Heft opnieuw om het nog eens te proberen. { $error }
 # Link; platform.deepseek.com is an address, keep it.
 settings-key-get = Haal een sleutel op via platform.deepseek.com
 settings-model = Model
@@ -500,8 +566,13 @@ detect-old-downloads-title = Oude installatieprogramma’s en schijfkopieën in 
 detect-old-downloads-consequence = download opnieuw als je het opnieuw moet installeren
 detect-big-old-title = Grote bestanden die al ruim een jaar ongewijzigd zijn
 detect-big-old-consequence = hangt af van het bestand: controleer ze stuk voor stuk
-detect-duplicates-title = Grote bestanden die dubbel lijken te zijn
-detect-duplicates-consequence = zelfde naam en grootte in verschillende mappen; bewaar één kopie (de inhoud is niet vergeleken)
+detect-extra-copies-title = Grote bestanden die op overbodige kopieën lijken
+detect-extra-copies-consequence = van elk blijft één kopie over; alleen namen en groottes zijn vergeleken, dus open een bestand voordat je het verwijdert
+detect-last-copies-consequence = bij sommige heeft Heft geen kopie gevonden die zou blijven; alleen namen en groottes zijn vergeleken, dus controleer of je nog een andere kopie hebt voordat je ze verwijdert
+detect-old-archives-title = Oude archieven in Downloads
+detect-old-archives-consequence = kunnen de enige kopie van foto's, back-ups of werk zijn: kijk eerst wat erin zit
+detect-win-update-title = Gedownloade Windows-updates
+detect-win-update-consequence = Windows downloadt de updates die het nog nodig heeft opnieuw
 detect-recycle-title = Prullenbak
 detect-recycle-title-mac = Prullenmand
 detect-recycle-consequence = verwijderde bestanden kunnen niet meer worden hersteld
@@ -567,6 +638,8 @@ settings-agent-note = Werkt op je { $agent }-abonnement en de limieten daarvan. 
 settings-provider = Aanbieder
 settings-provider-custom = OpenAI-compatibel
 settings-api-base = Adres (basis-URL), Enter om op te slaan
+settings-api-base-bad = Dit adres kan niet worden gebruikt. Het moet met https:// beginnen. Een http://-adres werkt alleen voor deze computer en je lokale netwerk.
+settings-api-base-missing = Typ eerst het adres van de server, bijvoorbeeld http://localhost:11434/v1.
 settings-api-model = Model, Enter om op te slaan
 settings-api-key = { $provider }-sleutel
 settings-api-key-store-win = Versleuteld opgeslagen voor deze Windows-gebruiker (DPAPI); wordt nooit meer getoond en nergens heen gestuurd behalve naar { $provider }.
@@ -583,3 +656,60 @@ settings-models-refresh = Lijst vernieuwen
 settings-models-refreshing = lijst wordt vernieuwd…
 settings-models-more = Meer modellen: { $n }. Zoek hieronder (Enter om te kiezen)
 settings-model-use = “{ $name }” gebruiken
+drive-reading = Lezen…
+drive-unavailable = Nu niet beschikbaar
+opening-folder = { $path } openen…
+elev-failed = Beheerderstoegang is niet gestart. Probeer het opnieuw
+elev-restart = Start Heft opnieuw om de update af te ronden en probeer het daarna opnieuw
+item-gone = Dit item staat niet meer op de schijf. Het is uit de lijst verwijderd
+remove-admin-title = Beheerdersrechten nodig
+remove-admin-trash = Windows laat Heft dit niet verwijderen zonder beheerdersrechten. Als beheerder naar de prullenbak verplaatsen?
+remove-admin-delete = Windows laat Heft dit niet verwijderen zonder beheerdersrechten. Als beheerder definitief verwijderen? Dit kan niet ongedaan worden gemaakt.
+remove-admin-ok = Als beheerder verwijderen
+remove-other-disk = Niet verwijderd: deze map leidt naar een andere schijf of een systeemmap, en alles daarin zou worden verwijderd. Heft heeft de inhoud niet meegeteld
+refused-bin-name = Windows kan dit niet in de prullenbak plaatsen vanwege de naam ervan of de naam van een map waarin het staat. Klik er met de rechtermuisknop op en kies “Definitief verwijderen” om het te verwijderen
+refused-shell-name = Windows kan dit niet openen: de naam, of de naam van een map waarin het staat, eindigt op een punt of spatie of is gereserveerd door het systeem
+refused-unclear-name = de naam bevat tekens die Windows niet aankan, of is niet te onderscheiden van een ander item hier. Er is niets gewijzigd
+refused-mount = in deze map is een andere schijf gekoppeld: { $path }. Koppel die eerst los, anders zou alles erop worden verwijderd
+refused-mac-trash = { $error } Als macOS niet toestaat dat Heft dit item verwijdert, verplaats het dan in Finder naar de prullenmand
+err-setup-title = De assistent kan niet starten
+err-setup-settings = Instellingen openen
+agent-missing = { $agent } is niet gevonden op deze computer. Installeer het en log in, probeer het daarna opnieuw, of kies een andere optie in de instellingen.
+agent-signed-out = Je bent niet ingelogd bij { $agent }. Open { $agent } één keer en log in, probeer het daarna opnieuw, of kies een andere optie in de instellingen.
+snapshot-lost = map niet beschikbaar
+snapshot-lost-tip = De map kon niet worden gelezen: de schijf is misschien losgekoppeld. Sluit hem aan en druk op F5; tot dan wordt de laatste scan getoond.
+remove-size-folder = { $n ->
+    [one] { $size } op schijf, { $n } bestand
+   *[other] { $size } op schijf, { $n } bestanden
+}
+remove-warn-system = Het systeem en je programma's hebben deze map nodig. Zonder de map werken ze mogelijk niet meer.
+remove-warn-system-file = Het systeem beheert dit bestand zelf. Verwijder het niet met de hand.
+remove-warn-git = Hier staat de geschiedenis van een project. Werk dat niet ergens anders is geüpload, gaat verloren.
+remove-warn-browser = Hier worden bladwijzers, wachtwoorden, geschiedenis en logins van een browser bewaard.
+remove-warn-installer = Geïnstalleerde programma's hebben dit nodig om te worden hersteld, bijgewerkt of verwijderd.
+remove-warn-keep = Heft raadt aan deze map te bewaren: iets heeft hem nog nodig.
+remove-binned = { $size } naar de prullenbak verplaatst. De ruimte komt vrij zodra de prullenbak wordt geleegd.
+remove-binned-mac = { $size } naar de prullenmand verplaatst. De ruimte komt vrij zodra de prullenmand wordt geleegd.
+remove-bin-open = Prullenbak openen
+remove-bin-open-mac = Prullenmand openen
+remove-bin-refuse = Dit staat al in de prullenbak. Leeg de prullenbak om de ruimte vrij te maken.
+remove-bin-refuse-mac = Dit staat al in de prullenmand. Leeg de prullenmand om de ruimte vrij te maken.
+ai-bin-hint = Leeg de prullenbak om deze ruimte vrij te maken.
+ai-bin-hint-mac = Leeg de prullenmand om deze ruimte vrij te maken.
+remove-failed = Niet verwijderd: { $n } van { $total }
+remove-partial = sommige bestanden erin zijn mogelijk al verwijderd ({ $error }). Scan opnieuw om te zien wat er over is.
+remove-at-least = minstens { $size }
+remove-uncounted-warning = Heft heeft hier niet alles geteld: er wordt meer verwijderd dan wordt getoond.
+refused-protected = dit is een hele schijf, of Windows, de geïnstalleerde programma's of de gebruikersprofielen staan erin. Dat verwijdert Heft niet als beheerder. Er is niets gewijzigd
+remove-admin-needed = Items waarvoor beheerdersrechten nodig zijn om ze te verwijderen: { $n }
+remove-admin-continue = Doorgaan…
+remove-failed-internal = interne fout
+ai-removing = { $n } van { $total } verwijderen…
+close-removing = { $n ->
+    [one] Er wordt nog { $n } item verwijderd. Heft sluit zodra dat klaar is. Sluit het opnieuw om meteen te sluiten.
+   *[other] Er worden nog { $n } items verwijderd. Heft sluit zodra dat klaar is. Sluit het opnieuw om meteen te sluiten.
+}
+restart-removing = { $n ->
+    [one] Er wordt nog { $n } item verwijderd. Heft start opnieuw zodra dat klaar is.
+   *[other] Er worden nog { $n } items verwijderd. Heft start opnieuw zodra dat klaar is.
+}

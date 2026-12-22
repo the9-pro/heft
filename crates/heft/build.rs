@@ -33,6 +33,11 @@ fn main() {
     let release = std::env::var("GITHUB_REF_NAME").is_ok_and(|r| r == tag)
         || !dirty && git(&["tag", "--points-at", "HEAD"]).is_some_and(|t| t.lines().any(|l| l.trim() == tag));
     println!("cargo:rustc-env=HEFT_SEMVER={version}{}", if release { "" } else { "-dev" });
+    // The DLLs the exe is linked to come from System32 only. Its own folder (Downloads, say) is searched
+    // first otherwise, and the elevated helper would run a planted DLL as administrator.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();

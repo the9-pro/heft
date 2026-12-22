@@ -3,11 +3,15 @@
 //! - A background task or thread: its panic is caught (gpui's background executor,
 //!   see `vendor/gpui-pre/HEFT_PATCH.md`; `guard` in Heft's own jobs; the assistant's
 //!   driver), the window says so once and keeps working.
-//! - The UI thread: gpui's state is half updated (the entity being updated is lost),
-//!   so the app cannot go on. The hook starts Heft again on the same folder (from its
-//!   snapshot) and ends this process, once: a second crash within a minute of such a
-//!   restart only writes the log.
+//! - The UI thread, and the thread that drives all repaints on Windows: gpui's state is
+//!   half updated (the entity being updated is lost), so the app cannot go on. The hook
+//!   starts Heft again and ends this process. The first time on the same folder (from its
+//!   snapshot); when that crashes too, on the start screen, with a line about the folder;
+//!   the third time in a row a message box says so and that is all (`crash_mark` counts).
+//! - Before the window is there: a message box, then the end.
 
+use crate::crash_mark as mark;
+use crate::i18n::{Arg, tf};
 use std::any::Any;
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
@@ -15,14 +19,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::ThreadId;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The log is cut to its newer half above this.
 const MAX_LOG: u64 = 256 << 10;
-const RESTARTED: &str = "HEFT_CRASH_RESTARTED";
 
+/// The UI thread; set only when Heft runs as a window.
 static UI_THREAD: OnceLock<ThreadId> = OnceLock::new();
-static STARTED: OnceLock<Instant> = OnceLock::new();
+static LAUNCHED: AtomicBool = AtomicBool::new(false);
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 /// Panics caught off the UI thread, and how many the window has reported.
@@ -37,13 +41,26 @@ thread_local! {
 
 /// First thing in main.
 pub fn install() {
-    STARTED.get_or_init(Instant::now);
     std::panic::set_hook(Box::new(hook));
 }
 
-/// From the UI thread once the window is about to open: from now on a panic there restarts the app.
-pub fn ui_started() {
+/// From main when Heft runs as a window: from now on a panic on this thread is told to the person.
+pub fn window_mode() {
     UI_THREAD.get_or_init(|| std::thread::current().id());
+    mark::load();
+}
+
+/// The window is about to open: from now on a panic on the UI thread restarts the app.
+pub fn ui_started() {
+    LAUNCHED.store(true, Ordering::Release);
+}
+
+/// The window could not be opened: say so and end.
+pub fn cannot_start(error: &str) -> ! {
+    write_log(&format!("=== {} · Heft {} · {}\ncannot start: {error}\n", utc_now(), crate::version::label(), std::env::consts::OS));
+    eprintln!("cannot start: {error}");
+    start_alert(error.to_string());
+    end_process()
 }
 
 /// The folder the window shows, for the restart.
@@ -75,7 +92,9 @@ pub fn log_path() -> PathBuf {
 
 fn hook(info: &PanicHookInfo) {
     let thread = std::thread::current();
-    let on_ui = UI_THREAD.get() == Some(&thread.id()) && GUARDED.with(|g| g.get()) == 0;
+    let ui = UI_THREAD.get();
+    // Without gpui's vsync thread the window would never be drawn again.
+    let on_ui = (ui == Some(&thread.id()) || ui.is_some() && thread.name() == Some("VSyncProvider")) && GUARDED.with(|g| g.get()) == 0;
     let msg = redact(&payload_text(info.payload()));
     let place = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_default();
     let name = thread.name().unwrap_or("unnamed");
@@ -97,23 +116,69 @@ fn hook(info: &PanicHookInfo) {
         return;
     }
     // Unwinding the UI thread ends in an abort at the window procedure (or leaves
-    // gpui without the entity it was updating): restart instead, once.
+    // gpui without the entity it was updating): restart instead.
     if RESTARTING.swap(true, Ordering::AcqRel) {
         end_process();
     }
-    let again = std::env::var_os(RESTARTED).is_some() && STARTED.get().is_some_and(|s| s.elapsed().as_secs() < 60);
-    if !again {
-        if let Some(exe) = crate::version::exe_path() {
-            let root = ROOT.try_lock().ok().and_then(|r| r.clone());
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(root).env(RESTARTED, "1");
-            match cmd.spawn() {
-                Ok(_) => write_log("restarted\n"),
-                Err(e) => write_log(&format!("restart failed: {e}\n")),
-            }
-        }
+    if !LAUNCHED.load(Ordering::Acquire) {
+        start_alert(msg);
+        end_process();
+    }
+    let root = ROOT.try_lock().ok().and_then(|r| r.clone());
+    let count = mark::add(root.as_deref());
+    if count > 2 || !restart(count, root.filter(|_| count == 1)) {
+        alert(|| tf("crash-closed", &[("log", Arg::Str(&log_path().display().to_string()))]));
     }
     end_process();
+}
+
+fn restart(count: u32, root: Option<PathBuf>) -> bool {
+    let Some(exe) = crate::version::exe_path() else { return false };
+    let r = std::process::Command::new(exe).args(root).env(mark::RESTARTED, count.to_string()).spawn();
+    match &r {
+        Ok(_) => write_log("restarted\n"),
+        Err(e) => write_log(&format!("restart failed: {e}\n")),
+    }
+    r.is_ok()
+}
+
+fn start_alert(error: String) {
+    alert(move || {
+        // Too early for the window to have chosen the language.
+        heft_i18n::init(&crate::state::Settings::load().lang);
+        tf("crash-no-start", &[("error", Arg::Str(&error)), ("log", Arg::Str(&log_path().display().to_string()))])
+    });
+}
+
+/// Show a system message and wait until it is closed. On a thread of its own: a message box pumps
+/// window messages, which on the UI thread would run gpui's broken state. The wait has an end, so a
+/// box nobody can see (no desktop) does not keep the process for ever.
+fn alert(text: impl FnOnce() -> String + Send + 'static) {
+    // Test runs have nobody to close it.
+    if std::env::var_os("HEFT_NO_ACTIVATE").is_some() {
+        return;
+    }
+    let (closed, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        message_box(&text());
+        let _ = closed.send(());
+    });
+    let _ = wait.recv_timeout(Duration::from_secs(600));
+}
+
+#[cfg(windows)]
+fn message_box(text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+    let wide = |s: &str| s.encode_utf16().filter(|&c| c != 0).chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Heft"));
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND) };
+}
+
+/// `osascript`, because AppKit's own alert only works on the main thread.
+#[cfg(not(windows))]
+fn message_box(text: &str) {
+    let script = ["on run argv", "display alert \"Heft\" message (item 1 of argv) as critical", "end run"];
+    let _ = std::process::Command::new("/usr/bin/osascript").args(script.iter().flat_map(|l| ["-e", *l])).arg(text).status();
 }
 
 /// Quit at once, without the abort's error report and dump.
@@ -139,7 +204,7 @@ pub fn payload_text(p: &(dyn Any + Send)) -> String {
 }
 
 /// Keys never reach the log, even inside a panic message.
-fn redact(s: &str) -> String {
+pub fn redact(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find("sk-") {

@@ -14,13 +14,25 @@
 //! let turn = engine.ask(&sid, "hello");
 //! for e in turn.events.iter() { println!("{:?}", e.event) }
 //! ```
+/// Log lines go to stderr. `std`'s macro panics when the program that started this one has closed
+/// that pipe; a lost log line must not end the app.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod bytecode;
+mod credentials;
 mod image_ops;
 mod net;
 mod overlay;
+mod record;
 mod runtime;
 mod store;
 
+pub use net::{endpoint_ok, http_get};
 pub use overlay::overlay;
 pub use store::stored_credential;
 use runtime::Msg;
@@ -57,7 +69,8 @@ pub struct Config {
     pub overlays: Vec<Vec<u8>>,
     /// Sessions, settings, the (OS-sealed) key and the bytecode cache live here.
     pub data_dir: PathBuf,
-    /// Hosts the engine's own `fetch` may reach: https, or http to this machine. Default: api.deepseek.com.
+    /// Hosts the engine's own `fetch` may reach: https, or http to this machine and the local network
+    /// ([`endpoint_ok`]). Default: api.deepseek.com.
     /// The host of any `baseURL` set through [`Handle::rpc`] is added automatically, and
     /// [`Handle::allow_host`] adds more while running. App tools do their own networking and are not limited by this.
     pub allow_hosts: Vec<String>,
@@ -138,7 +151,7 @@ pub struct Engine { h: Handle, ready: Option<Reply<ReadyInfo>>, thread: Option<s
 
 /// Commands to a running engine; cheap to clone and usable from any thread (app tools that write into the VFS).
 #[derive(Clone)]
-pub struct Handle { tx: Sender<Msg>, hosts: net::HostList }
+pub struct Handle { tx: Sender<Msg>, hosts: net::HostList, store: store::StatusRef }
 
 impl std::ops::Deref for Engine {
     type Target = Handle;
@@ -151,16 +164,17 @@ impl Engine {
         let (tx, rx) = mpsc::channel::<Msg>();
         let (rtx, ready) = Reply::new();
         let hosts: net::HostList = Arc::new(Mutex::new(cfg.allow_hosts.clone()));
-        let (t, h) = (tx.clone(), hosts.clone());
+        let store = store::StatusRef::default();
+        let (t, h, s) = (tx.clone(), hosts.clone(), store.clone());
         // QuickJS recursion lives on the native stack; Windows threads default to 1 MiB.
         let thread = std::thread::Builder::new().name("dsh-qjs".into()).stack_size(512 << 20)
             .spawn(move || {
                 if let Some(f) = cfg.on_thread_start {
                     f();
                 }
-                runtime::run(Arc::new(cfg), t, rx, rtx, h)
+                runtime::run(Arc::new(cfg), t, rx, rtx, h, s)
             }).expect("spawn engine thread");
-        Engine { h: Handle { tx, hosts }, ready: Some(ready), thread: Some(thread) }
+        Engine { h: Handle { tx, hosts, store }, ready: Some(ready), thread: Some(thread) }
     }
 
     /// Resolves once at READY. Call once.
@@ -213,6 +227,13 @@ impl Handle {
     }
     pub fn create_session(&self, o: SessionOptions) -> Reply<String> { self.cmd("createSession", serde_json::json!({ "preset": o.preset, "cwd": o.cwd, "model": o.model }), None) }
     pub fn list_sessions(&self) -> Reply<Vec<SessionInfo>> { self.cmd("listSessions", Json::Null, None) }
+    /// Another process with the same `data_dir` went on with this session since this engine loaded it: what
+    /// this engine knows of it is old, and a turn here would overwrite theirs.
+    pub fn changed_elsewhere(&self, session: &str) -> Reply<bool> {
+        let (reply, r) = Reply::new();
+        let _ = self.tx.send(Msg::Changed { part: session.into(), reply });
+        r
+    }
     pub fn history(&self, session: &str) -> Reply<Vec<Event>> { self.cmd("history", serde_json::json!({ "sessionId": session }), None) }
     /// A prompt (queued behind a running turn, as the upstream UI does). Events are only those of the turn that
     /// consumed this prompt; the channel ends with `TurnEnd`.
@@ -227,6 +248,18 @@ impl Handle {
     pub fn cancel(&self, session: &str) -> Reply<Json> { self.cmd("cancel", serde_json::json!({ "sessionId": session }), None) }
     /// A file under `home/` or `workspace/` (VFS port). Keys are never writable this way.
     pub fn write_file(&self, path: &str, bytes: Vec<u8>) -> Reply<Json> { self.cmd("fsWrite", serde_json::json!({ "path": path }), Some(bytes)) }
+    /// Paths under `home/` and `workspace/` that start with `prefix`.
+    pub fn list_files(&self, prefix: &str) -> Reply<Vec<String>> { self.cmd("fsList", serde_json::json!({ "prefix": prefix }), None) }
+    /// Drop a file from there (the engine's own storage, not the disk's folders).
+    pub fn drop_file(&self, path: &str) -> Reply<Json> { self.cmd("fsRemove", serde_json::json!({ "path": path }), None) }
+    /// Why the last write to `data_dir` failed, while something still waits to be saved (it is tried again
+    /// every few seconds and when the engine stops). None: everything is saved, but see [`Handle::keys_unsaved`].
+    pub fn save_error(&self) -> Option<String> { self.store.lock().unwrap_or_else(|e| e.into_inner()).save_error.clone() }
+    /// Why the last change of the keys was not saved, where it is not tried again by itself (macOS: each try may
+    /// ask the person for access to the Keychain). It lasts until the engine stops.
+    pub fn keys_unsaved(&self) -> Option<String> { self.store.lock().unwrap_or_else(|e| e.into_inner()).keys_unsaved.clone() }
+    /// Keys were saved earlier but could not be read at start (and none was saved since).
+    pub fn keys_unreadable(&self) -> bool { self.store.lock().unwrap_or_else(|e| e.into_inner()).keys_unreadable }
 }
 
 fn command<T: serde::de::DeserializeOwned>(tx: &Sender<Msg>, name: &str, args: Json, bytes: Option<Vec<u8>>, events: Option<Sender<Timed>>) -> Reply<T> {

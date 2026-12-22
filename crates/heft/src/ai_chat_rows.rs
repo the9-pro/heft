@@ -5,19 +5,20 @@
 //! each row has a signature so the list re-measures only rows that changed.
 //! `render_row` is called by the list for the rows on screen.
 
-use crate::ai_chat::{ChatUi, Sheet};
+use crate::ai_chat::ChatUi;
+use crate::ai_chat_error::{ErrorCard, render_error};
 use crate::ai_labels::{self, State};
-use crate::app::{HeftApp, P_AI};
+use crate::app::HeftApp;
 use crate::i18n::t;
 use crate::theme::{Pal, pal};
 use gpui_kit::assets::IconName as Ico;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use dsh_app::{Segment, clip, item_ms, lines, segments};
-use heft_ai::{ChatItem, ChatState, ErrorKind, ItemKind, Note};
+use heft_ai::{ChatItem, ChatState, ItemKind, Note};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ pub enum Row {
     /// Thinking and tool calls between two texts.
     Block { id: u64, items: Vec<Arc<ChatItem>>, live: bool, open: bool, details: bool, open_lines: Vec<u64> },
     Image { id: u64, png: Arc<Vec<u8>> },
-    Error { id: u64, kind: ErrorKind, text: SharedString, last: bool, open: bool },
+    Error { id: u64, card: ErrorCard, last: bool, open: bool },
     Note { id: u64, note: Note },
 }
 
@@ -36,7 +37,7 @@ impl Row {
     pub fn sig(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         match self {
-            Row::User { id, .. } => (0u8, id).hash(&mut h),
+            Row::User { id, text } => (0u8, id, text.len()).hash(&mut h),
             Row::Text { id, copy, .. } => (1u8, id, copy.is_some()).hash(&mut h),
             Row::Block { id, items, live, open, details, open_lines } => {
                 (2u8, id, live, open, details, open_lines).hash(&mut h);
@@ -45,7 +46,7 @@ impl Row {
                 }
             }
             Row::Image { id, .. } => (3u8, id).hash(&mut h),
-            Row::Error { id, last, open, .. } => (4u8, id, last, open).hash(&mut h),
+            Row::Error { id, card, last, open } => (4u8, id, card.trouble, card.setup, last, open).hash(&mut h),
             Row::Note { id, note } => (5u8, id, *note as u8).hash(&mut h),
         }
         h.finish()
@@ -91,7 +92,7 @@ pub fn build_rows(c: &ChatState, ui: &ChatUi) -> Vec<Row> {
                 let it = &c.items[ix];
                 let ItemKind::Error { kind, text } = &it.kind else { continue };
                 let last = ix + 1 == c.items.len();
-                rows.push(Row::Error { id: it.id, kind: *kind, text: text.clone().into(), last, open: ui.open_errors.contains(&it.id) });
+                rows.push(Row::Error { id: it.id, card: ErrorCard::new(c, it.id, *kind, text, last), last, open: ui.open_errors.contains(&it.id) });
             }
             Segment::Note(ix) => {
                 let it = &c.items[ix];
@@ -124,7 +125,7 @@ fn tool_icon(name: &str) -> Ico {
     }
 }
 
-fn mono_box(text: String, p: &Pal) -> Div {
+pub fn mono_box(text: String, p: &Pal) -> Div {
     div()
         .w_full()
         .max_h(px(220.))
@@ -150,7 +151,7 @@ pub fn render_row(app: &WeakEntity<HeftApp>, ix: usize, _window: &mut Window, cx
     let Some(entity) = app.upgrade() else { return div().into_any_element() };
     let (row, pulse, width) = {
         let a = entity.read(cx);
-        (a.ai.cu.rows.get(ix).cloned(), a.ai.pulse, a.settings.ai_width)
+        (a.ai.cu.rows.get(ix).cloned(), a.ai.pulse, a.ai_w())
     };
     let Some(row) = row else { return div().into_any_element() };
     let p = pal(cx);
@@ -167,7 +168,23 @@ pub fn render_row(app: &WeakEntity<HeftApp>, ix: usize, _window: &mut Window, cx
                 .child(text),
         ),
         Row::Text { state, streaming, copy, id } => {
-            let mut el = v_flex().gap(px(4.)).child(div().text_size(px(13.)).when(crate::i18n::rtl(), |d| d.text_right()).child(TextView::new(&state).selectable(true).stream_fade(streaming)));
+            let mut el = v_flex().gap(px(4.)).child(div().text_size(px(13.)).when(crate::i18n::rtl(), |d| d.text_right()).child(
+                TextView::new(&state)
+                    .selectable(true)
+                    .stream_fade(streaming)
+                    .on_link_click(|url, ev, _, cx| {
+                        // The clicks the view itself would open a link for.
+                        let opens = match ev {
+                            ClickEvent::Mouse(c) => matches!(c.up.button, MouseButton::Left | MouseButton::Middle),
+                            ClickEvent::Keyboard(_) => true,
+                            ClickEvent::Touch(c) => !c.long_press,
+                        };
+                        if opens {
+                            crate::ai_card::open_web(url, cx);
+                        }
+                    })
+                    .link_tooltip(|url, window, cx| Tooltip::new(url.clone()).build(window, cx)),
+            ));
             if let Some(text) = copy {
                 let hover = p.hover;
                 el = el.child(
@@ -209,7 +226,7 @@ pub fn render_row(app: &WeakEntity<HeftApp>, ix: usize, _window: &mut Window, cx
                     }),
             )
         }
-        Row::Error { id, kind, text, last, open } => render_error(app, &p, id, kind, text, last, open),
+        Row::Error { id, card, last, open } => render_error(app, &p, id, card, last, open),
         Row::Note { note, .. } => h_flex().justify_center().gap(px(6.)).text_size(px(11.5)).text_color(p.text3).child(
             Icon::new(match note {
                 Note::Stopped => Ico::Square,
@@ -322,60 +339,4 @@ fn render_block(app: &WeakEntity<HeftApp>, p: &Pal, id: u64, items: &[Arc<ChatIt
         }
     }
     el
-}
-
-fn render_error(app: &WeakEntity<HeftApp>, p: &Pal, id: u64, kind: ErrorKind, text: SharedString, last: bool, open: bool) -> Div {
-    let (title, body, action) = match kind {
-        ErrorKind::NoKey => ("err-nokey-title", "err-nokey-body", "err-nokey-action"),
-        ErrorKind::Network => ("err-network-title", "err-network-body", "err-retry"),
-        ErrorKind::Other => ("err-other-title", "err-other-body", "err-retry"),
-    };
-    let w = app.clone();
-    let w2 = app.clone();
-    v_flex()
-        .gap(px(6.))
-        .px(px(12.))
-        .py(px(10.))
-        .rounded(px(10.))
-        .bg(p.warn_bg)
-        .border_1()
-        .border_color(p.warn.opacity(0.35))
-        .child(
-            h_flex()
-                .gap_2()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(Icon::new(if kind == ErrorKind::NoKey { Ico::KeyRound } else { Ico::CircleAlert }).size_4().text_color(p.warn))
-                .child(t(title)),
-        )
-        .child(div().text_size(px(12.5)).text_color(p.text2).child(t(body)))
-        .when(kind == ErrorKind::NoKey, |d| d.child(div().text_size(px(12.5)).text_color(p.text2).child(t("err-nokey-agents"))))
-        .child(
-            h_flex()
-                .gap_3()
-                .when(kind == ErrorKind::NoKey || last, |d| {
-                    d.child(Button::new(("err-act", id as usize)).small().primary().label(t(action)).on_click(move |_, _, cx| {
-                        let _ = w.update(cx, |this, cx| {
-                            if kind == ErrorKind::NoKey {
-                                this.chat_sheet(Sheet::Settings, cx);
-                            } else {
-                                this.ai.hub.retry();
-                            }
-                            this.touch(P_AI, cx);
-                        });
-                    }))
-                })
-                .child(
-                    div()
-                        .id(("err-more", id as usize))
-                        .text_size(px(11.5))
-                        .text_color(p.text3)
-                        .cursor_pointer()
-                        .child(t(if open { "err-hide-details" } else { "err-details" }))
-                        .on_click(move |_, _, cx| {
-                            let _ = w2.update(cx, |this, cx| this.chat_toggle(2, id, cx));
-                        }),
-                ),
-        )
-        .when(open, |d| d.child(mono_box(text.to_string(), p)))
 }
